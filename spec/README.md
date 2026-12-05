@@ -1,0 +1,123 @@
+# spec
+
+Material shared by every implementation in this repository. Nothing in
+here is specific to one implementation language.
+
+| Path | Contents |
+| --- | --- |
+| `REFERENCES.md` | The standards and government guidance this work follows |
+| `reference/` | Python implementations written from the standards, for reading and as a test oracle |
+| `vectors/` | Known answers |
+| `tests/conformance.py` | Runs the vectors and reference comparisons against every implementation |
+
+## Algorithms
+
+| Algorithm | Standard | Parameter sets |
+| --- | --- | --- |
+| SHA-3, SHAKE | FIPS 202 | SHA3-256, SHA3-512, SHAKE128, SHAKE256 |
+| ML-DSA | FIPS 204 | ML-DSA-44, ML-DSA-65, ML-DSA-87 |
+
+The standards are the normative text. Files here record only what an
+implementation needs beyond them: which options this project takes,
+and the data used to check conformance.
+
+## ML-DSA
+
+Sizes in bytes, FIPS 204 table 2.
+
+| Parameter set | Public key | Private key | Signature |
+| --- | --- | --- | --- |
+| ML-DSA-44 | 1312 | 2560 | 2420 |
+| ML-DSA-65 | 1952 | 4032 | 3309 |
+| ML-DSA-87 | 2592 | 4896 | 4627 |
+
+Every implementation provides:
+
+* key generation from a 32 byte seed (ML-DSA.KeyGen_internal)
+* signing of a message with a context string of 0 to 255 bytes
+  (ML-DSA.Sign), hedged or deterministic
+* verification (ML-DSA.Verify), which returns false for a key,
+  signature or context of the wrong length and does not raise
+
+Where the 32 bytes of signing randomness (rnd) come from differs. The
+.NET library draws them from the platform generator unless asked for
+the deterministic variant. The C and Rust libraries have no
+dependencies, so the caller passes rnd in, all zero for deterministic.
+
+A private key whose s1 or s2 coefficients are out of range is rejected
+by signing in every implementation. FIPS 204 does not require this
+check; the Python reference does not make it.
+
+Pre-hash ML-DSA (HashML-DSA) and the external-mu interface are not
+covered.
+
+## Implementations
+
+Each implementation has its own top-level directory with its own build
+and tests.
+
+| Directory | Implementation | Harness |
+| --- | --- | --- |
+| `dotnet/` | C#, .NET 10, AVX2 where available | `test/Pqc.Harness` |
+| `c/` | C11, CMake, no dependencies | `harness/harness.c` |
+| `rust/` | Rust 2024, no dependencies, no unsafe | `examples/harness.rs` |
+
+None of them has been reviewed for side channels.
+
+## Conformance tests
+
+```
+python spec/tests/conformance.py            # build and check everything
+python spec/tests/conformance.py c rust     # only these
+python spec/tests/conformance.py --no-build reference
+```
+
+Needs Python 3.9 or later and no packages. The C build is configured
+with a plain `cmake -S . -B build`, so pick a compiler or generator with
+the usual `CC` and `CMAKE_GENERATOR` environment variables.
+
+The script checks each implementation against `vectors/`, then against
+the Python reference on generated inputs: keys, hedged and
+deterministic signatures, and verification of altered messages,
+contexts, signatures and lengths. The reference itself is checked
+against `vectors/` only.
+
+### Harness protocol
+
+A new implementation is added to the tests by giving it a harness and
+listing it in `IMPLEMENTATIONS` in `conformance.py`.
+
+A harness reads commands from stdin, one per line, and answers each
+with one line on stdout, flushed. Fields are separated by one space.
+Byte strings are hex, with `-` for the empty string.
+
+| Command | Answer |
+| --- | --- |
+| `shake <alg> <msg> <output bytes, decimal>` | `<output>` |
+| `keygen <set> <seed>` | `<pk> <sk>` |
+| `sign <set> <sk> <msg> <ctx> <rnd>` | `<sig>` |
+| `verify <set> <pk> <msg> <ctx> <sig>` | `true` or `false` |
+
+`<alg>` is `SHAKE128`, `SHAKE256`, `SHA3-256` or `SHA3-512`; `<set>` is
+a parameter set name as in the table above. A command that cannot be
+carried out is answered with `error` followed by free text.
+
+## Vectors
+
+Text files of records separated by blank lines. A record is `key =
+value` lines, values in hex, and lines starting with `#` are comments.
+
+| File | Record |
+| --- | --- |
+| `shake.txt` | `alg`, `msg`, `out` |
+| `mldsa-keygen.txt` | `set`, `tcId`, `seed`, `pk`, `sk` |
+| `mldsa-siggen.txt` | `set`, `tcId`, `sk`, `msg`, `ctx`, `rnd`, `sig` |
+| `mldsa-sigver.txt` | `set`, `tcId`, `reason`, `pk`, `msg`, `ctx`, `sig`, `result` (`pass` or `fail`) |
+
+The ML-DSA files are a selection from the `gen-val/json-files` of
+[NIST ACVP-Server](https://github.com/usnistgov/ACVP-Server), converted
+to this format by `vectors/generate.py`; `tcId` is the test case number
+in the source file. Only the external, pure (not pre-hash) groups are
+taken. ACVP-Server describes those files as samples produced by its
+integration tests. They are used here as an independent check, not as a
+certification. `shake.txt` is generated with Python's `hashlib`.
