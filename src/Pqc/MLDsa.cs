@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Security.Cryptography;
 
 namespace Pqc;
@@ -638,9 +641,21 @@ public static class MLDsa
             {
                 ReadOnlySpan<int> aij = a.AsSpan(((i * p.L) + j) * N, N);
                 ReadOnlySpan<int> vj = vectorHat.AsSpan(j * N, N);
-                for (int n = 0; n < N; n++)
+                if (Avx2.IsSupported)
                 {
-                    acc[n] += MontgomeryReduce((long)aij[n] * vj[n]);
+                    for (int n = 0; n < N; n += 8)
+                    {
+                        Vector256<int> sum = Vector256.Create<int>(acc.Slice(n, 8))
+                            + MontgomeryMultiply(Vector256.Create(aij.Slice(n, 8)), Vector256.Create(vj.Slice(n, 8)));
+                        sum.CopyTo(acc.Slice(n, 8));
+                    }
+                }
+                else
+                {
+                    for (int n = 0; n < N; n++)
+                    {
+                        acc[n] += MontgomeryReduce((long)aij[n] * vj[n]);
+                    }
                 }
             }
 
@@ -651,7 +666,23 @@ public static class MLDsa
         }
     }
 
-    private static void PointwiseMultiply(ReadOnlySpan<int> a, ReadOnlySpan<int> b, Span<int> result)
+    internal static void PointwiseMultiply(ReadOnlySpan<int> a, ReadOnlySpan<int> b, Span<int> result)
+    {
+        if (Avx2.IsSupported)
+        {
+            for (int n = 0; n < N; n += 8)
+            {
+                MontgomeryMultiply(Vector256.Create(a.Slice(n, 8)), Vector256.Create(b.Slice(n, 8)))
+                    .CopyTo(result.Slice(n, 8));
+            }
+
+            return;
+        }
+
+        PointwiseMultiplyScalar(a, b, result);
+    }
+
+    internal static void PointwiseMultiplyScalar(ReadOnlySpan<int> a, ReadOnlySpan<int> b, Span<int> result)
     {
         for (int n = 0; n < N; n++)
         {
@@ -668,10 +699,46 @@ public static class MLDsa
     }
 
     // Forward NTT. Input coefficients below Q in absolute value, output below 9Q.
-    private static void Ntt(Span<int> a)
+    internal static void Ntt(Span<int> a)
+    {
+        if (Avx2.IsSupported)
+        {
+            NttAvx2(a);
+        }
+        else
+        {
+            NttScalar(a);
+        }
+    }
+
+    internal static void NttScalar(Span<int> a) => NttScalarLayers(a, 128, 0);
+
+    // The layers with a butterfly distance of 8 or more work on whole vectors with one
+    // zeta per block. The last three layers stay scalar.
+    internal static void NttAvx2(Span<int> a)
     {
         int k = 0;
-        for (int len = 128; len > 0; len >>= 1)
+        for (int len = 128; len >= 8; len >>= 1)
+        {
+            for (int start = 0; start < N; start += 2 * len)
+            {
+                Vector256<int> zeta = Vector256.Create(Zetas[++k]);
+                for (int j = start; j < start + len; j += 8)
+                {
+                    Vector256<int> low = Vector256.Create<int>(a.Slice(j, 8));
+                    Vector256<int> t = MontgomeryMultiply(zeta, Vector256.Create<int>(a.Slice(j + len, 8)));
+                    (low - t).CopyTo(a.Slice(j + len, 8));
+                    (low + t).CopyTo(a.Slice(j, 8));
+                }
+            }
+        }
+
+        NttScalarLayers(a, 4, k);
+    }
+
+    private static void NttScalarLayers(Span<int> a, int firstLen, int k)
+    {
+        for (int len = firstLen; len > 0; len >>= 1)
         {
             for (int start = 0; start < N; start += 2 * len)
             {
@@ -688,10 +755,56 @@ public static class MLDsa
 
     // Inverse NTT, also multiplies by the Montgomery factor 2^32. Input below Q in absolute
     // value, output below Q in absolute value.
-    private static void InvNtt(Span<int> a)
+    internal static void InvNtt(Span<int> a)
     {
-        int k = N;
-        for (int len = 1; len < N; len <<= 1)
+        if (Avx2.IsSupported)
+        {
+            InvNttAvx2(a);
+        }
+        else
+        {
+            InvNttScalar(a);
+        }
+    }
+
+    internal static void InvNttScalar(Span<int> a)
+    {
+        InvNttScalarLayers(a, N, N);
+        for (int j = 0; j < N; j++)
+        {
+            a[j] = MontgomeryReduce((long)InvNttScale * a[j]);
+        }
+    }
+
+    internal static void InvNttAvx2(Span<int> a)
+    {
+        int k = InvNttScalarLayers(a, 8, N);
+        for (int len = 8; len < N; len <<= 1)
+        {
+            for (int start = 0; start < N; start += 2 * len)
+            {
+                Vector256<int> zeta = Vector256.Create(-Zetas[--k]);
+                for (int j = start; j < start + len; j += 8)
+                {
+                    Vector256<int> low = Vector256.Create<int>(a.Slice(j, 8));
+                    Vector256<int> high = Vector256.Create<int>(a.Slice(j + len, 8));
+                    (low + high).CopyTo(a.Slice(j, 8));
+                    MontgomeryMultiply(zeta, low - high).CopyTo(a.Slice(j + len, 8));
+                }
+            }
+        }
+
+        Vector256<int> scale = Vector256.Create(InvNttScale);
+        for (int j = 0; j < N; j += 8)
+        {
+            MontgomeryMultiply(scale, Vector256.Create<int>(a.Slice(j, 8))).CopyTo(a.Slice(j, 8));
+        }
+    }
+
+    // Runs the layers with butterfly distance below endLen and returns the zeta index reached.
+    private static int InvNttScalarLayers(Span<int> a, int endLen, int k)
+    {
+        for (int len = 1; len < endLen; len <<= 1)
         {
             for (int start = 0; start < N; start += 2 * len)
             {
@@ -705,10 +818,30 @@ public static class MLDsa
             }
         }
 
-        for (int j = 0; j < N; j++)
-        {
-            a[j] = MontgomeryReduce((long)InvNttScale * a[j]);
-        }
+        return k;
+    }
+
+    // Lane-wise a * b * 2^-32 mod Q, same contract as MontgomeryReduce. VPMULDQ multiplies
+    // the even 32-bit lanes into 64-bit products, so the odd lanes are shifted down and
+    // done in a second pass. The low halves of the product and of t * Q are equal, so the
+    // high half of their 64-bit difference is the result.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<int> MontgomeryMultiply(Vector256<int> a, Vector256<int> b)
+    {
+        Vector256<int> q = Vector256.Create(Q);
+        Vector256<int> qInv = Vector256.Create(QInv);
+
+        Vector256<long> even = Avx2.Multiply(a, b);
+        Vector256<long> odd = Avx2.Multiply(
+            Avx2.ShiftRightLogical(a.AsUInt64(), 32).AsInt32(),
+            Avx2.ShiftRightLogical(b.AsUInt64(), 32).AsInt32());
+
+        Vector256<long> tEven = Avx2.Multiply(even.AsInt32(), qInv);
+        Vector256<long> tOdd = Avx2.Multiply(odd.AsInt32(), qInv);
+        even = Avx2.Subtract(even, Avx2.Multiply(tEven.AsInt32(), q));
+        odd = Avx2.Subtract(odd, Avx2.Multiply(tOdd.AsInt32(), q));
+
+        return Avx2.Blend(Avx2.ShiftRightLogical(even.AsUInt64(), 32).AsInt32(), odd.AsInt32(), 0b10101010);
     }
 
     // For |a| < 2^31 * Q returns a * 2^-32 mod Q, in (-Q, Q).
