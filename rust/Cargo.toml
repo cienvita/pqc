@@ -1,0 +1,6 @@
+[package]
+name = "pqc"
+version = "0.1.0"
+edition = "2024"
+description = "ML-DSA (FIPS 204) and SHA-3/SHAKE (FIPS 202)"
+publish = false
