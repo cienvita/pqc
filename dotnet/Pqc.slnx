@@ -6,6 +6,7 @@
     <Project Path="src/Pqc/Pqc.csproj" />
   </Folder>
   <Folder Name="/test/">
+    <Project Path="test/Pqc.Harness/Pqc.Harness.csproj" />
     <Project Path="test/Pqc.Tests/Pqc.Tests.csproj" />
   </Folder>
 </Solution>

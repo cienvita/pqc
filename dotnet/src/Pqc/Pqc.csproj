@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Pqc.Tests" />
+    <InternalsVisibleTo Include="Pqc.Harness" />
   </ItemGroup>
 
 </Project>
