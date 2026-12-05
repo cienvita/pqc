@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.20)
+project(pqc C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+if(MSVC)
+  add_compile_options(/W4)
+else()
+  add_compile_options(-Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+
+add_library(pqc STATIC src/shake.c src/mldsa.c)
+target_include_directories(pqc PUBLIC include)
+
+add_executable(pqc-harness harness/harness.c)
+target_link_libraries(pqc-harness PRIVATE pqc)
+
+enable_testing()
+add_executable(roundtrip test/roundtrip.c)
+target_link_libraries(roundtrip PRIVATE pqc)
+add_test(NAME roundtrip COMMAND roundtrip)
