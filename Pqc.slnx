@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/bench/">
+    <Project Path="bench/Pqc.Bench/Pqc.Bench.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Pqc/Pqc.csproj" />
   </Folder>
