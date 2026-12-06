@@ -1,5 +1,7 @@
 # pqc
 
+[![CI](https://github.com/cienvita/pqc/actions/workflows/ci.yml/badge.svg)](https://github.com/cienvita/pqc/actions/workflows/ci.yml)
+
 Research into post-quantum cryptography: the same algorithms
 implemented in several languages and checked against one set of tests.
 
