@@ -23,6 +23,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Pqc.Tests" />
     <InternalsVisibleTo Include="Pqc.Harness" />
+    <InternalsVisibleTo Include="Pqc.Timing" />
   </ItemGroup>
 
 </Project>
