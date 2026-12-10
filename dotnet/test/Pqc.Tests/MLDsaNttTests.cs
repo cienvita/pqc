@@ -1,9 +1,12 @@
+#if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics.X86;
+#endif
 
 namespace Pqc.Tests;
 
 public class MLDsaNttTests
 {
+#if NET8_0_OR_GREATER
     [Fact]
     public void Avx2_paths_match_scalar()
     {
@@ -37,6 +40,8 @@ public class MLDsaNttTests
             Assert.Equal(scalar, vector);
         }
     }
+
+#endif
 
     [Fact]
     public void Inverse_undoes_forward_up_to_the_montgomery_factor()
