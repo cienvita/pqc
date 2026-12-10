@@ -142,14 +142,14 @@ public static class MLDsa
         }
 
         Span<byte> rnd = stackalloc byte[RndBytes];
-        if (!deterministic)
-        {
-            RandomNumberGenerator.Fill(rnd);
-        }
-
         Span<byte> mu = stackalloc byte[MuBytes];
         try
         {
+            if (!deterministic)
+            {
+                RandomNumberGenerator.Fill(rnd);
+            }
+
             ComputeMu(privateKey.Slice(RhoBytes + KeyBytes, TrBytes), context, message, mu);
             SignMu(p, privateKey, mu, rnd, signature);
         }
@@ -604,13 +604,12 @@ public static class MLDsa
     internal static void RejBoundedPoly(MLDsaParameters p, ReadOnlySpan<byte> rhoPrime, ushort nonce, Span<int> poly)
     {
         var h = Shake.Shake256();
-        h.Absorb(rhoPrime);
-        h.Absorb([(byte)nonce, (byte)(nonce >> 8)]);
-
         Span<byte> block = stackalloc byte[136];
         int count = 0;
         try
         {
+            h.Absorb(rhoPrime);
+            h.Absorb([(byte)nonce, (byte)(nonce >> 8)]);
             while (count < N)
             {
                 h.Squeeze(block);
@@ -661,32 +660,36 @@ public static class MLDsa
     private static void SampleInBall(MLDsaParameters p, ReadOnlySpan<byte> cTilde, Span<int> c)
     {
         var h = Shake.Shake256();
-        h.Absorb(cTilde);
-
         Span<byte> signBytes = stackalloc byte[8];
-        h.Squeeze(signBytes);
-        ulong signs = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(signBytes);
-
-        c.Clear();
         Span<byte> one = stackalloc byte[1];
-        for (int i = N - p.Tau; i < N; i++)
+        try
         {
-            do
+            h.Absorb(cTilde);
+            h.Squeeze(signBytes);
+            ulong signs = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(signBytes);
+
+            c.Clear();
+            for (int i = N - p.Tau; i < N; i++)
             {
-                h.Squeeze(one);
+                do
+                {
+                    h.Squeeze(one);
+                }
+                while (one[0] > i);
+
+                int j = one[0];
+                c[i] = c[j];
+                c[j] = 1 - (2 * (int)(signs & 1));
+                signs >>= 1;
             }
-            while (one[0] > i);
-
-            int j = one[0];
-            c[i] = c[j];
-            c[j] = 1 - (2 * (int)(signs & 1));
-            signs >>= 1;
         }
-
-        // The challenge of a rejected attempt is not published.
-        h.Clear();
-        CryptographicOperations.ZeroMemory(signBytes);
-        CryptographicOperations.ZeroMemory(one);
+        finally
+        {
+            // The challenge of a rejected attempt is not published.
+            h.Clear();
+            CryptographicOperations.ZeroMemory(signBytes);
+            CryptographicOperations.ZeroMemory(one);
+        }
     }
 
     private static void MatrixMultiply(MLDsaParameters p, int[] a, int[] vectorHat, int[] result)
@@ -1060,13 +1063,19 @@ public static class MLDsa
     internal static void PackOffset(ReadOnlySpan<int> values, int upper, int bits, Span<byte> destination)
     {
         Span<int> mapped = stackalloc int[N];
-        for (int n = 0; n < N; n++)
+        try
         {
-            mapped[n] = upper - values[n];
-        }
+            for (int n = 0; n < N; n++)
+            {
+                mapped[n] = upper - values[n];
+            }
 
-        PackBits(mapped, bits, destination);
-        Clear(mapped);
+            PackBits(mapped, bits, destination);
+        }
+        finally
+        {
+            Clear(mapped);
+        }
     }
 
     // BitUnpack, FIPS 204 algorithm 19.
