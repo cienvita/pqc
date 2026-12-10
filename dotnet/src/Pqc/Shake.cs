@@ -90,6 +90,22 @@ public unsafe struct Shake
 #endif
     }
 
+    // Zeroes the sponge state, for when what was absorbed is secret: the permutation is
+    // invertible, so the state gives it back.
+    internal void Clear()
+    {
+#if NET8_0_OR_GREATER
+        System.Security.Cryptography.CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes((Span<ulong>)_state));
+#else
+        fixed (ulong* lanes = _state.Lanes)
+        {
+            CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(new Span<ulong>(lanes, 25)));
+        }
+#endif
+        _pos = 0;
+        _squeezing = false;
+    }
+
     public void Squeeze(Span<byte> output)
     {
         if (_rate == 0)
