@@ -167,8 +167,11 @@ public static class MLDsa
         return VerifyMu(p, publicKey, mu, signature);
     }
 
-    /// <summary>ML-DSA.Sign_internal with a caller supplied M' and rnd, FIPS 204 algorithm 7.</summary>
-    internal static void SignInternal(
+    /// <summary>
+    /// ML-DSA.Sign_internal with a caller supplied M' and rnd, FIPS 204 algorithm 7. Returns
+    /// the number of passes through the rejection loop, which the timing tests select on.
+    /// </summary>
+    internal static int SignInternal(
         MLDsaParameters p,
         ReadOnlySpan<byte> privateKey,
         ReadOnlySpan<byte> formattedMessage,
@@ -180,7 +183,7 @@ public static class MLDsa
         h.Absorb(privateKey.Slice(RhoBytes + KeyBytes, TrBytes));
         h.Absorb(formattedMessage);
         h.Squeeze(mu);
-        SignMu(p, privateKey, mu, rnd, signature);
+        return SignMu(p, privateKey, mu, rnd, signature);
     }
 
     /// <summary>ML-DSA.Verify_internal with a caller supplied M', FIPS 204 algorithm 8.</summary>
@@ -218,7 +221,7 @@ public static class MLDsa
         h.Squeeze(mu);
     }
 
-    private static void SignMu(
+    private static int SignMu(
         MLDsaParameters p,
         ReadOnlySpan<byte> privateKey,
         ReadOnlySpan<byte> mu,
@@ -417,6 +420,8 @@ public static class MLDsa
         Array.Clear(t0Hat, 0, t0Hat.Length);
         Array.Clear(y, 0, y.Length);
         Array.Clear(yHat, 0, yHat.Length);
+
+        return kappa / l;
     }
 
     private static bool VerifyMu(MLDsaParameters p, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> mu, ReadOnlySpan<byte> signature)
@@ -561,7 +566,7 @@ public static class MLDsa
     }
 
     // RejBoundedPoly, FIPS 204 algorithm 31.
-    private static void RejBoundedPoly(MLDsaParameters p, ReadOnlySpan<byte> rhoPrime, ushort nonce, Span<int> poly)
+    internal static void RejBoundedPoly(MLDsaParameters p, ReadOnlySpan<byte> rhoPrime, ushort nonce, Span<int> poly)
     {
         var h = Shake.Shake256();
         h.Absorb(rhoPrime);
@@ -859,35 +864,35 @@ public static class MLDsa
 #endif
 
     // For |a| < 2^31 * Q returns a * 2^-32 mod Q, in (-Q, Q).
-    private static int MontgomeryReduce(long a)
+    internal static int MontgomeryReduce(long a)
     {
         int t = unchecked((int)a * QInv);
         return (int)((a - ((long)t * Q)) >> 32);
     }
 
     // Returns a value congruent to a mod Q in [-6283008, 6283008].
-    private static int Reduce32(int a)
+    internal static int Reduce32(int a)
     {
         int t = (a + (1 << 22)) >> 23;
         return a - (t * Q);
     }
 
     // Returns a mod Q in [0, Q).
-    private static int Freeze(int a)
+    internal static int Freeze(int a)
     {
         a = Reduce32(a);
         return a + ((a >> 31) & Q);
     }
 
     // Returns a mod+- Q in [-(Q-1)/2, (Q-1)/2].
-    private static int Center(int a)
+    internal static int Center(int a)
     {
         a = Freeze(a);
         return a - (Q & ((((Q - 1) / 2) - a) >> 31));
     }
 
     // True when any coefficient has absolute value at least bound. Coefficients must be centered.
-    private static bool ExceedsNorm(ReadOnlySpan<int> a, int bound)
+    internal static bool ExceedsNorm(ReadOnlySpan<int> a, int bound)
     {
         int over = 0;
         for (int n = 0; n < a.Length; n++)
@@ -900,7 +905,7 @@ public static class MLDsa
     }
 
     // Decompose, FIPS 204 algorithm 36, for a in [0, Q).
-    private static void Decompose(MLDsaParameters p, int a, out int high, out int low)
+    internal static void Decompose(MLDsaParameters p, int a, out int high, out int low)
     {
         int a1 = (a + 127) >> 7;
         if (p.Gamma2 == (Q - 1) / 32)
@@ -921,7 +926,7 @@ public static class MLDsa
     }
 
     // UseHint, FIPS 204 algorithm 40, for a in [0, Q). Hints are public.
-    private static int UseHint(MLDsaParameters p, int a, byte hint)
+    internal static int UseHint(MLDsaParameters p, int a, byte hint)
     {
         Decompose(p, a, out int a1, out int a0);
         if (hint == 0)
@@ -943,7 +948,7 @@ public static class MLDsa
     }
 
     // SimpleBitPack, FIPS 204 algorithm 16.
-    private static void PackBits(ReadOnlySpan<int> values, int bits, Span<byte> destination)
+    internal static void PackBits(ReadOnlySpan<int> values, int bits, Span<byte> destination)
     {
         ulong acc = 0;
         int accBits = 0;
@@ -962,7 +967,7 @@ public static class MLDsa
     }
 
     // SimpleBitUnpack, FIPS 204 algorithm 18.
-    private static void UnpackBits(ReadOnlySpan<byte> source, int bits, Span<int> values)
+    internal static void UnpackBits(ReadOnlySpan<byte> source, int bits, Span<int> values)
     {
         ulong acc = 0;
         int accBits = 0;
@@ -983,7 +988,7 @@ public static class MLDsa
     }
 
     // BitPack, FIPS 204 algorithm 17: stores upper - w.
-    private static void PackOffset(ReadOnlySpan<int> values, int upper, int bits, Span<byte> destination)
+    internal static void PackOffset(ReadOnlySpan<int> values, int upper, int bits, Span<byte> destination)
     {
         Span<int> mapped = stackalloc int[N];
         for (int n = 0; n < N; n++)
@@ -996,7 +1001,7 @@ public static class MLDsa
     }
 
     // BitUnpack, FIPS 204 algorithm 19.
-    private static void UnpackOffset(ReadOnlySpan<byte> source, int upper, int bits, Span<int> values)
+    internal static void UnpackOffset(ReadOnlySpan<byte> source, int upper, int bits, Span<int> values)
     {
         UnpackBits(source, bits, values);
         for (int n = 0; n < N; n++)
@@ -1005,7 +1010,7 @@ public static class MLDsa
         }
     }
 
-    private static void UnpackEta(MLDsaParameters p, ReadOnlySpan<byte> source, Span<int> values)
+    internal static void UnpackEta(MLDsaParameters p, ReadOnlySpan<byte> source, Span<int> values)
     {
         UnpackBits(source, p.EtaBits, values);
         int invalid = 0;
