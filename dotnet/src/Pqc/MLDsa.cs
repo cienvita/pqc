@@ -663,7 +663,7 @@ public static class MLDsa
                 {
                     for (int n = 0; n < N; n++)
                     {
-                        acc[n] += MontgomeryReduce((long)aij[n] * vj[n]);
+                        acc[n] += MontgomeryReduce(Multiply(aij[n], vj[n]));
                     }
                 }
             }
@@ -697,7 +697,7 @@ public static class MLDsa
     {
         for (int n = 0; n < N; n++)
         {
-            result[n] = MontgomeryReduce((long)a[n] * b[n]);
+            result[n] = MontgomeryReduce(Multiply(a[n], b[n]));
         }
     }
 
@@ -759,7 +759,7 @@ public static class MLDsa
                 int zeta = Zetas[++k];
                 for (int j = start; j < start + len; j++)
                 {
-                    int t = MontgomeryReduce((long)zeta * a[j + len]);
+                    int t = MontgomeryReduce(Multiply(zeta, a[j + len]));
                     a[j + len] = a[j] - t;
                     a[j] += t;
                 }
@@ -787,7 +787,7 @@ public static class MLDsa
         InvNttScalarLayers(a, N, N);
         for (int j = 0; j < N; j++)
         {
-            a[j] = MontgomeryReduce((long)InvNttScale * a[j]);
+            a[j] = MontgomeryReduce(Multiply(InvNttScale, a[j]));
         }
     }
 
@@ -830,7 +830,7 @@ public static class MLDsa
                 {
                     int t = a[j];
                     a[j] = t + a[j + len];
-                    a[j + len] = MontgomeryReduce((long)zeta * (t - a[j + len]));
+                    a[j + len] = MontgomeryReduce(Multiply(zeta, t - a[j + len]));
                 }
             }
         }
@@ -863,11 +863,29 @@ public static class MLDsa
     }
 #endif
 
+    // The 64-bit product of two ints. A 64-bit process does it in one instruction. A 32-bit
+    // process on .NET Framework multiplies two longs through a runtime helper that takes a
+    // shorter path when both upper halves are zero, so with sign-extended operands its time
+    // depends on their signs. Zero-extended operands always take that path; the signed
+    // product is then the unsigned one with its upper half corrected, without a branch.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static long Multiply(int a, int b)
+    {
+        if (IntPtr.Size == 8)
+        {
+            return (long)a * b;
+        }
+
+        ulong product = (ulong)(uint)a * (uint)b;
+        uint high = (uint)(product >> 32) - (uint)((a >> 31) & b) - (uint)((b >> 31) & a);
+        return (long)(((ulong)high << 32) | (uint)product);
+    }
+
     // For |a| < 2^31 * Q returns a * 2^-32 mod Q, in (-Q, Q).
     internal static int MontgomeryReduce(long a)
     {
         int t = unchecked((int)a * QInv);
-        return (int)((a - ((long)t * Q)) >> 32);
+        return (int)((a - Multiply(t, Q)) >> 32);
     }
 
     // Returns a value congruent to a mod Q in [-6283008, 6283008].
