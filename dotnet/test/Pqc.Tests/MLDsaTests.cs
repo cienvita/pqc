@@ -1,4 +1,6 @@
+#if NET10_0_OR_GREATER
 using Bcl = System.Security.Cryptography;
+#endif
 
 namespace Pqc.Tests;
 
@@ -65,6 +67,8 @@ public class MLDsaTests
         Assert.False(MLDsa.Verify(p, pk, message, default, sig.AsSpan(0, sig.Length - 1)));
     }
 
+#if NET10_0_OR_GREATER
+    // The BCL reference exists only on .NET 10; VectorTests covers every target framework.
     [Theory]
     [MemberData(nameof(ParameterSets))]
     public void Key_generation_matches_bcl(string name)
@@ -113,7 +117,9 @@ public class MLDsaTests
         }
     }
 
-    private static MLDsaParameters Resolve(string name) => name switch
+#endif
+
+    internal static MLDsaParameters Resolve(string name) => name switch
     {
         "ML-DSA-44" => MLDsaParameters.MLDsa44,
         "ML-DSA-65" => MLDsaParameters.MLDsa65,
@@ -121,6 +127,7 @@ public class MLDsaTests
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
 
+#if NET10_0_OR_GREATER
     private static Bcl.MLDsaAlgorithm BclAlgorithm(string name) => name switch
     {
         "ML-DSA-44" => Bcl.MLDsaAlgorithm.MLDsa44,
@@ -128,6 +135,7 @@ public class MLDsaTests
         "ML-DSA-87" => Bcl.MLDsaAlgorithm.MLDsa87,
         _ => throw new ArgumentOutOfRangeException(nameof(name)),
     };
+#endif
 
     private static byte[] Seed(int n)
     {

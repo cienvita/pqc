@@ -1,4 +1,6 @@
+#if NET10_0_OR_GREATER
 using Bcl = System.Security.Cryptography;
+#endif
 
 namespace Pqc.Tests;
 
@@ -10,7 +12,7 @@ public class ShakeTests
         var shake = Shake.Shake128();
         byte[] output = new byte[16];
         shake.Squeeze(output);
-        Assert.Equal("7F9C2BA4E88F827D616045507605853E", Convert.ToHexString(output));
+        Assert.Equal("7F9C2BA4E88F827D616045507605853E", Hex.Encode(output));
     }
 
     [Fact]
@@ -19,7 +21,7 @@ public class ShakeTests
         var shake = Shake.Shake256();
         byte[] output = new byte[16];
         shake.Squeeze(output);
-        Assert.Equal("46B9DD2B0BA88D13233B3FEB743EEB24", Convert.ToHexString(output));
+        Assert.Equal("46B9DD2B0BA88D13233B3FEB743EEB24", Hex.Encode(output));
     }
 
     [Fact]
@@ -30,9 +32,10 @@ public class ShakeTests
         hash.Squeeze(output);
         Assert.Equal(
             "A7FFC6F8BF1ED76651C14756A061D662F580FF4DE43B49FA82D80A4B80F8434A",
-            Convert.ToHexString(output));
+            Hex.Encode(output));
     }
 
+#if NET10_0_OR_GREATER
     [Theory]
     [InlineData(0, 32)]
     [InlineData(1, 1)]
@@ -68,6 +71,8 @@ public class ShakeTests
         sha3.Squeeze(actualSha3);
         Assert.Equal(Bcl.SHA3_512.HashData(input), actualSha3);
     }
+
+#endif
 
     [Fact]
     public void Chunked_absorb_and_squeeze_match_one_shot()
