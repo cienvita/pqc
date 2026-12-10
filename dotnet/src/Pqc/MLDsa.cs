@@ -622,12 +622,12 @@ public static class MLDsa
                     {
                         if (low < 15)
                         {
-                            poly[count++] = 2 - (low % 5);
+                            poly[count++] = 2 - Mod5(low);
                         }
 
                         if (high < 15 && count < N)
                         {
-                            poly[count++] = 2 - (high % 5);
+                            poly[count++] = 2 - Mod5(high);
                         }
                     }
                     else
@@ -651,6 +651,11 @@ public static class MLDsa
             CryptographicOperations.ZeroMemory(block);
         }
     }
+
+    // x mod 5 for x in [0, 15), by a multiply and a shift. The 32-bit .NET Framework JIT
+    // compiles % 5 to a division, whose time can depend on the operand.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int Mod5(int x) => x - (5 * ((x * 205) >> 10));
 
     // SampleInBall, FIPS 204 algorithm 29.
     private static void SampleInBall(MLDsaParameters p, ReadOnlySpan<byte> cTilde, Span<int> c)

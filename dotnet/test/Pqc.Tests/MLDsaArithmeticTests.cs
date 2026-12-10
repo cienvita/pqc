@@ -92,6 +92,15 @@ public class MLDsaArithmeticTests
     }
 
     [Fact]
+    public void Mod5_matches_the_remainder_on_its_whole_domain()
+    {
+        for (int x = 0; x < 15; x++)
+        {
+            Assert.Equal(x % 5, MLDsa.Mod5(x));
+        }
+    }
+
+    [Fact]
     public void Multiply_is_the_64_bit_product_in_a_32_bit_process_too()
     {
         // Multiply has a second formulation for 32-bit processes; this checks whichever one
