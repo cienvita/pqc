@@ -108,9 +108,9 @@ public static class MLDsa
         trHash.Squeeze(privateKey.Slice(RhoBytes + KeyBytes, TrBytes));
 
         CryptographicOperations.ZeroMemory(expanded);
-        Array.Clear(s1);
-        Array.Clear(s2);
-        Array.Clear(s1Hat);
+        Array.Clear(s1, 0, s1.Length);
+        Array.Clear(s2, 0, s2.Length);
+        Array.Clear(s1Hat, 0, s1Hat.Length);
     }
 
     /// <summary>
@@ -412,11 +412,11 @@ public static class MLDsa
 
         CryptographicOperations.ZeroMemory(rhoPrimePrime);
         CryptographicOperations.ZeroMemory(maskBytes);
-        Array.Clear(s1Hat);
-        Array.Clear(s2Hat);
-        Array.Clear(t0Hat);
-        Array.Clear(y);
-        Array.Clear(yHat);
+        Array.Clear(s1Hat, 0, s1Hat.Length);
+        Array.Clear(s2Hat, 0, s2Hat.Length);
+        Array.Clear(t0Hat, 0, t0Hat.Length);
+        Array.Clear(y, 0, y.Length);
+        Array.Clear(yHat, 0, yHat.Length);
     }
 
     private static bool VerifyMu(MLDsaParameters p, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> mu, ReadOnlySpan<byte> signature)
@@ -614,7 +614,7 @@ public static class MLDsa
 
         Span<byte> signBytes = stackalloc byte[8];
         h.Squeeze(signBytes);
-        ulong signs = BitConverter.ToUInt64(signBytes);
+        ulong signs = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(signBytes);
 
         c.Clear();
         Span<byte> one = stackalloc byte[1];
