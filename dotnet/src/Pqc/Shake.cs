@@ -7,9 +7,19 @@ namespace Pqc;
 /// This is a mutable struct: keep it in a local or a non-readonly field and do not copy it
 /// between Absorb and Squeeze calls unless a fork of the state is intended.
 /// </summary>
+#if NET8_0_OR_GREATER
 public struct Shake
+#else
+public unsafe struct Shake
+#endif
 {
+#if !NET8_0_OR_GREATER
+#pragma warning disable CS0169 // used only through fixed (_state.Lanes), which the compiler does not count
+#endif
     private KeccakState _state;
+#if !NET8_0_OR_GREATER
+#pragma warning restore CS0169
+#endif
     private readonly int _rate;
     private readonly byte _suffix;
     private int _pos;
@@ -46,7 +56,14 @@ public struct Shake
             throw new InvalidOperationException("Cannot absorb after squeezing has started.");
         }
 
+#if NET8_0_OR_GREATER
         Span<byte> bytes = MemoryMarshal.AsBytes((Span<ulong>)_state);
+#else
+        fixed (ulong* lanes = _state.Lanes)
+        {
+        Span<ulong> state = new(lanes, 25);
+        Span<byte> bytes = MemoryMarshal.AsBytes(state);
+#endif
         while (!data.IsEmpty)
         {
             int n = Math.Min(_rate - _pos, data.Length);
@@ -60,10 +77,17 @@ public struct Shake
             data = data[n..];
             if (_pos == _rate)
             {
+#if NET8_0_OR_GREATER
                 Keccak.Permute(_state);
+#else
+                Keccak.Permute(state);
+#endif
                 _pos = 0;
             }
         }
+#if !NET8_0_OR_GREATER
+        }
+#endif
     }
 
     public void Squeeze(Span<byte> output)
@@ -73,12 +97,19 @@ public struct Shake
             throw new InvalidOperationException("Use one of the factory methods to create a Shake.");
         }
 
-        Span<byte> bytes = MemoryMarshal.AsBytes((Span<ulong>)_state);
+#if NET8_0_OR_GREATER
+        Span<ulong> state = _state;
+#else
+        fixed (ulong* lanes = _state.Lanes)
+        {
+        Span<ulong> state = new(lanes, 25);
+#endif
+        Span<byte> bytes = MemoryMarshal.AsBytes(state);
         if (!_squeezing)
         {
             bytes[_pos] ^= _suffix;
             bytes[_rate - 1] ^= 0x80;
-            Keccak.Permute(_state);
+            Keccak.Permute(state);
             _pos = 0;
             _squeezing = true;
         }
@@ -87,7 +118,7 @@ public struct Shake
         {
             if (_pos == _rate)
             {
-                Keccak.Permute(_state);
+                Keccak.Permute(state);
                 _pos = 0;
             }
 
@@ -96,5 +127,8 @@ public struct Shake
             _pos += n;
             output = output[n..];
         }
+#if !NET8_0_OR_GREATER
+        }
+#endif
     }
 }

@@ -1,17 +1,35 @@
+#if NET8_0_OR_GREATER
 using System.Runtime.CompilerServices;
 using static System.Numerics.BitOperations;
+#else
+using static Pqc.BitOperations;
+#endif
 
 namespace Pqc;
 
+#if NET8_0_OR_GREATER
 [InlineArray(25)]
 internal struct KeccakState
 {
     private ulong _lane0;
 }
+#else
+// No InlineArray before .NET 8: a fixed buffer, reached through a pinned pointer.
+internal unsafe struct KeccakState
+{
+    public fixed ulong Lanes[25];
+}
+#endif
 
 internal static class Keccak
 {
+#if NET8_0_OR_GREATER
     private static ReadOnlySpan<ulong> RoundConstants =>
+#else
+    // A span-returning collection expression of ulong allocates on every call without
+    // RuntimeHelpers.CreateSpan, so hold the table in an array.
+    private static readonly ulong[] RoundConstants =
+#endif
     [
         0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
         0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
