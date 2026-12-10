@@ -91,6 +91,29 @@ public class MLDsaArithmeticTests
         }
     }
 
+    [Fact]
+    public void Multiply_is_the_64_bit_product_in_a_32_bit_process_too()
+    {
+        // Multiply has a second formulation for 32-bit processes; this checks whichever one
+        // the test process runs, and the formulation itself independently of the process.
+        int[] edges = [0, 1, -1, 2, -2, Q, -Q, 9 * Q, -9 * Q, 0x7FFF, 0x8000, 0xFFFF, 0x10000, int.MaxValue, int.MinValue, int.MinValue + 1];
+        var random = new Random(24);
+        for (int i = 0; i < 2_000_000 + (edges.Length * edges.Length); i++)
+        {
+            int a = i < edges.Length * edges.Length ? edges[i / edges.Length] : random.Next(int.MinValue, int.MaxValue);
+            int b = i < edges.Length * edges.Length ? edges[i % edges.Length] : random.Next(int.MinValue, int.MaxValue);
+            long expected = (long)a * b;
+
+            ulong product = (ulong)(uint)a * (uint)b;
+            uint high = (uint)(product >> 32) - (uint)((a >> 31) & b) - (uint)((b >> 31) & a);
+            long corrected = (long)(((ulong)high << 32) | (uint)product);
+            if (MLDsa.Multiply(a, b) != expected || corrected != expected)
+            {
+                Assert.Fail($"Multiply({a}, {b}) = {MLDsa.Multiply(a, b)}, unsigned form {corrected}, expected {expected}");
+            }
+        }
+    }
+
     [Theory]
     [MemberData(nameof(ParameterSets))]
     public void ExceedsNorm_is_true_from_the_bound_upwards(string name)
