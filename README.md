@@ -42,7 +42,7 @@ parallelizes poorly.
 | Path | Contents |
 | --- | --- |
 | `spec/` | References, Python reference implementations, test vectors, conformance tests |
-| `dotnet/` | C#, .NET 10 |
+| `dotnet/` | C#, .NET Standard 2.0, .NET 8 and .NET 10 |
 | `c/` | C11 |
 | `rust/` | Rust |
 

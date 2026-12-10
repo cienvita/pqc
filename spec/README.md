@@ -58,9 +58,14 @@ and tests.
 
 | Directory | Implementation | Harness |
 | --- | --- | --- |
-| `dotnet/` | C#, .NET 10, AVX2 where available | `test/Pqc.Harness` |
+| `dotnet/` | C#, .NET Standard 2.0, .NET 8 and .NET 10 | `test/Pqc.Harness` |
 | `c/` | C11, CMake, no dependencies | `harness/harness.c` |
 | `rust/` | Rust 2024, no dependencies, no unsafe | `examples/harness.rs` |
+
+The .NET 8 and .NET 10 builds use AVX2 where the processor has it. The
+.NET Standard 2.0 build, which is what .NET Framework loads, has no AVX2
+path and runs the scalar code. The .NET tests run on .NET Framework
+4.8.1, .NET 8 and .NET 10.
 
 None of them has been reviewed for side channels.
 
