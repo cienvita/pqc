@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
+#if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+#endif
 using System.Security.Cryptography;
 
 namespace Pqc;
@@ -641,6 +643,7 @@ public static class MLDsa
             {
                 ReadOnlySpan<int> aij = a.AsSpan(((i * p.L) + j) * N, N);
                 ReadOnlySpan<int> vj = vectorHat.AsSpan(j * N, N);
+#if NET8_0_OR_GREATER
                 if (Avx2.IsSupported)
                 {
                     for (int n = 0; n < N; n += 8)
@@ -651,6 +654,7 @@ public static class MLDsa
                     }
                 }
                 else
+#endif
                 {
                     for (int n = 0; n < N; n++)
                     {
@@ -668,6 +672,7 @@ public static class MLDsa
 
     internal static void PointwiseMultiply(ReadOnlySpan<int> a, ReadOnlySpan<int> b, Span<int> result)
     {
+#if NET8_0_OR_GREATER
         if (Avx2.IsSupported)
         {
             for (int n = 0; n < N; n += 8)
@@ -679,6 +684,7 @@ public static class MLDsa
             return;
         }
 
+#endif
         PointwiseMultiplyScalar(a, b, result);
     }
 
@@ -701,18 +707,20 @@ public static class MLDsa
     // Forward NTT. Input coefficients below Q in absolute value, output below 9Q.
     internal static void Ntt(Span<int> a)
     {
+#if NET8_0_OR_GREATER
         if (Avx2.IsSupported)
         {
             NttAvx2(a);
+            return;
         }
-        else
-        {
-            NttScalar(a);
-        }
+
+#endif
+        NttScalar(a);
     }
 
     internal static void NttScalar(Span<int> a) => NttScalarLayers(a, 128, 0);
 
+#if NET8_0_OR_GREATER
     // The layers with a butterfly distance of 8 or more work on whole vectors with one
     // zeta per block. The last three layers stay scalar.
     internal static void NttAvx2(Span<int> a)
@@ -735,6 +743,7 @@ public static class MLDsa
 
         NttScalarLayers(a, 4, k);
     }
+#endif
 
     private static void NttScalarLayers(Span<int> a, int firstLen, int k)
     {
@@ -757,14 +766,15 @@ public static class MLDsa
     // value, output below Q in absolute value.
     internal static void InvNtt(Span<int> a)
     {
+#if NET8_0_OR_GREATER
         if (Avx2.IsSupported)
         {
             InvNttAvx2(a);
+            return;
         }
-        else
-        {
-            InvNttScalar(a);
-        }
+
+#endif
+        InvNttScalar(a);
     }
 
     internal static void InvNttScalar(Span<int> a)
@@ -776,6 +786,7 @@ public static class MLDsa
         }
     }
 
+#if NET8_0_OR_GREATER
     internal static void InvNttAvx2(Span<int> a)
     {
         int k = InvNttScalarLayers(a, 8, N);
@@ -800,6 +811,7 @@ public static class MLDsa
             MontgomeryMultiply(scale, Vector256.Create<int>(a.Slice(j, 8))).CopyTo(a.Slice(j, 8));
         }
     }
+#endif
 
     // Runs the layers with butterfly distance below endLen and returns the zeta index reached.
     private static int InvNttScalarLayers(Span<int> a, int endLen, int k)
@@ -821,6 +833,7 @@ public static class MLDsa
         return k;
     }
 
+#if NET8_0_OR_GREATER
     // Lane-wise a * b * 2^-32 mod Q, same contract as MontgomeryReduce. VPMULDQ multiplies
     // the even 32-bit lanes into 64-bit products, so the odd lanes are shifted down and
     // done in a second pass. The low halves of the product and of t * Q are equal, so the
@@ -843,6 +856,7 @@ public static class MLDsa
 
         return Avx2.Blend(Avx2.ShiftRightLogical(even.AsUInt64(), 32).AsInt32(), odd.AsInt32(), 0b10101010);
     }
+#endif
 
     // For |a| < 2^31 * Q returns a * 2^-32 mod Q, in (-Q, Q).
     private static int MontgomeryReduce(long a)
