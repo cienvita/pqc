@@ -65,11 +65,12 @@ public class MLDsaTests
         Assert.False(MLDsa.Verify(p, pk, message, default, sig.AsSpan(0, sig.Length - 1)));
     }
 
-    [Theory]
+    // The BCL reference calls the operating system and exists only where that has ML-DSA;
+    // VectorTests covers every system.
+    [BclTheory]
     [MemberData(nameof(ParameterSets))]
     public void Key_generation_matches_bcl(string name)
     {
-        Assert.True(Bcl.MLDsa.IsSupported, "BCL ML-DSA is needed as the reference for this test.");
         MLDsaParameters p = Resolve(name);
 
         for (int i = 0; i < 20; i++)
@@ -85,11 +86,10 @@ public class MLDsaTests
         }
     }
 
-    [Theory]
+    [BclTheory]
     [MemberData(nameof(ParameterSets))]
     public void Signatures_interoperate_with_bcl(string name)
     {
-        Assert.True(Bcl.MLDsa.IsSupported, "BCL ML-DSA is needed as the reference for this test.");
         MLDsaParameters p = Resolve(name);
         var random = new Random(5);
 
@@ -113,7 +113,7 @@ public class MLDsaTests
         }
     }
 
-    private static MLDsaParameters Resolve(string name) => name switch
+    internal static MLDsaParameters Resolve(string name) => name switch
     {
         "ML-DSA-44" => MLDsaParameters.MLDsa44,
         "ML-DSA-65" => MLDsaParameters.MLDsa65,

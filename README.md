@@ -5,9 +5,12 @@
 Research into post-quantum cryptography: the same algorithms
 implemented in several languages and checked against one set of tests.
 
-This is research code. It has not been reviewed or audited, and none of
-it has been examined for side channels. Do not use it to protect
-anything.
+This is research code. It passes NIST's sample vectors and its three
+implementations agree with one another, but no cryptographer has
+reviewed or audited it. The .NET implementation has been tested for
+timing side channels, with the limits `spec/README.md` lists; the C and
+Rust ones have not been examined for them at all. Use it at your own
+risk.
 
 ## Post-quantum cryptography
 
@@ -42,7 +45,7 @@ parallelizes poorly.
 | Path | Contents |
 | --- | --- |
 | `spec/` | References, Python reference implementations, test vectors, conformance tests |
-| `dotnet/` | C#, .NET 10 |
+| `dotnet/` | C#, .NET Standard 2.0, .NET 8 and .NET 10 |
 | `c/` | C11 |
 | `rust/` | Rust |
 
@@ -54,11 +57,19 @@ provides and how to run the conformance tests.
 
 The code and documents in this repository were written with
 Anthropic's Claude Fable 5.2, directed by a person. The output is
-checked against NIST's ACVP sample vectors, and that is the extent of
-its verification.
+checked against NIST's ACVP sample vectors and the Wycheproof vectors.
+
+The .NET implementation was also reviewed for FIPS 204 conformance and
+timing side channels by three models, each working alone: Claude
+Fable 5.2, OpenAI's GPT-Astra and xAI's Grok 4.7. What they found has
+been fixed or is listed under "Side channels" in `spec/README.md`. A
+model review is not an audit, and no person with a background in
+cryptography has reviewed any of this.
 
 ## Licence
 
 MIT, see `LICENSE`. The ML-DSA test vectors under `spec/vectors/` come
-from NIST's ACVP-Server and are not subject to US copyright;
-`spec/README.md` records how they were converted.
+from NIST's ACVP-Server and ACVP specification, which are not subject
+to US copyright, and from Wycheproof, under the Apache License 2.0
+(the `wycheproof-` files); `spec/README.md` records how they were
+converted.

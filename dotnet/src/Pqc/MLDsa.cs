@@ -1,13 +1,15 @@
 using System.Runtime.CompilerServices;
+#if NET8_0_OR_GREATER
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
+#endif
 using System.Security.Cryptography;
 
 namespace Pqc;
 
 /// <summary>
 /// ML-DSA (FIPS 204). Scalar implementation.
-/// Not reviewed for side channels; do not use it to protect real keys.
+/// Tested for timing side channels (see spec/README.md) but not audited.
 /// </summary>
 public static class MLDsa
 {
@@ -37,78 +39,87 @@ public static class MLDsa
 
         Span<byte> expanded = stackalloc byte[RhoBytes + 64 + KeyBytes];
         var h = Shake.Shake256();
-        h.Absorb(seed);
-        h.Absorb([(byte)p.K, (byte)p.L]);
-        h.Squeeze(expanded);
-        ReadOnlySpan<byte> rho = expanded[..RhoBytes];
-        ReadOnlySpan<byte> rhoPrime = expanded.Slice(RhoBytes, 64);
-        ReadOnlySpan<byte> key = expanded.Slice(RhoBytes + 64, KeyBytes);
-
-        int[] a = ExpandA(p, rho);
         int[] s1 = new int[p.L * N];
         int[] s2 = new int[p.K * N];
-        for (int i = 0; i < p.L; i++)
-        {
-            RejBoundedPoly(p, rhoPrime, (ushort)i, Poly(s1, i));
-        }
-
-        for (int i = 0; i < p.K; i++)
-        {
-            RejBoundedPoly(p, rhoPrime, (ushort)(p.L + i), Poly(s2, i));
-        }
-
-        int[] s1Hat = (int[])s1.Clone();
-        NttVector(s1Hat);
-
+        int[] s1Hat = new int[p.L * N];
         int[] t = new int[p.K * N];
-        MatrixMultiply(p, a, s1Hat, t);
-
-        rho.CopyTo(publicKey);
-        rho.CopyTo(privateKey);
-        key.CopyTo(privateKey[RhoBytes..]);
-
-        int skOffset = RhoBytes + KeyBytes + TrBytes;
-        Span<int> tmp = stackalloc int[N];
-        for (int i = 0; i < p.L; i++)
+        try
         {
-            PackOffset(Poly(s1, i), p.Eta, p.EtaBits, privateKey.Slice(skOffset, 32 * p.EtaBits));
-            skOffset += 32 * p.EtaBits;
-        }
+            h.Absorb(seed);
+            h.Absorb([(byte)p.K, (byte)p.L]);
+            h.Squeeze(expanded);
+            ReadOnlySpan<byte> rho = expanded[..RhoBytes];
+            ReadOnlySpan<byte> rhoPrime = expanded.Slice(RhoBytes, 64);
+            ReadOnlySpan<byte> key = expanded.Slice(RhoBytes + 64, KeyBytes);
 
-        for (int i = 0; i < p.K; i++)
-        {
-            PackOffset(Poly(s2, i), p.Eta, p.EtaBits, privateKey.Slice(skOffset, 32 * p.EtaBits));
-            skOffset += 32 * p.EtaBits;
-        }
-
-        for (int i = 0; i < p.K; i++)
-        {
-            Span<int> ti = Poly(t, i);
-            Span<int> s2i = Poly(s2, i);
-            InvNtt(ti);
-            for (int n = 0; n < N; n++)
+            int[] a = ExpandA(p, rho);
+            for (int i = 0; i < p.L; i++)
             {
-                // Power2Round, FIPS 204 algorithm 35.
-                int r = Freeze(ti[n] + s2i[n]);
-                int r1 = (r + (1 << (D - 1)) - 1) >> D;
-                int r0 = r - (r1 << D);
-                tmp[n] = r1;
-                ti[n] = r0;
+                RejBoundedPoly(p, rhoPrime, (ushort)i, Poly(s1, i));
             }
 
-            PackBits(tmp, 10, publicKey.Slice(RhoBytes + (i * 320), 320));
-            PackOffset(ti, 1 << (D - 1), D, privateKey.Slice(skOffset, 32 * D));
-            skOffset += 32 * D;
+            for (int i = 0; i < p.K; i++)
+            {
+                RejBoundedPoly(p, rhoPrime, (ushort)(p.L + i), Poly(s2, i));
+            }
+
+            s1.CopyTo(s1Hat, 0);
+            NttVector(s1Hat);
+
+            MatrixMultiply(p, a, s1Hat, t);
+
+            rho.CopyTo(publicKey);
+            rho.CopyTo(privateKey);
+            key.CopyTo(privateKey[RhoBytes..]);
+
+            int skOffset = RhoBytes + KeyBytes + TrBytes;
+            Span<int> tmp = stackalloc int[N];
+            for (int i = 0; i < p.L; i++)
+            {
+                PackOffset(Poly(s1, i), p.Eta, p.EtaBits, privateKey.Slice(skOffset, 32 * p.EtaBits));
+                skOffset += 32 * p.EtaBits;
+            }
+
+            for (int i = 0; i < p.K; i++)
+            {
+                PackOffset(Poly(s2, i), p.Eta, p.EtaBits, privateKey.Slice(skOffset, 32 * p.EtaBits));
+                skOffset += 32 * p.EtaBits;
+            }
+
+            for (int i = 0; i < p.K; i++)
+            {
+                Span<int> ti = Poly(t, i);
+                Span<int> s2i = Poly(s2, i);
+                InvNtt(ti);
+                for (int n = 0; n < N; n++)
+                {
+                    // Power2Round, FIPS 204 algorithm 35.
+                    int r = Freeze(ti[n] + s2i[n]);
+                    int r1 = (r + (1 << (D - 1)) - 1) >> D;
+                    int r0 = r - (r1 << D);
+                    tmp[n] = r1;
+                    ti[n] = r0;
+                }
+
+                PackBits(tmp, 10, publicKey.Slice(RhoBytes + (i * 320), 320));
+                PackOffset(ti, 1 << (D - 1), D, privateKey.Slice(skOffset, 32 * D));
+                skOffset += 32 * D;
+            }
+
+            var trHash = Shake.Shake256();
+            trHash.Absorb(publicKey);
+            trHash.Squeeze(privateKey.Slice(RhoBytes + KeyBytes, TrBytes));
         }
-
-        var trHash = Shake.Shake256();
-        trHash.Absorb(publicKey);
-        trHash.Squeeze(privateKey.Slice(RhoBytes + KeyBytes, TrBytes));
-
-        CryptographicOperations.ZeroMemory(expanded);
-        Array.Clear(s1);
-        Array.Clear(s2);
-        Array.Clear(s1Hat);
+        finally
+        {
+            // The sponge state gives back the seed, and t ends up holding t0.
+            h.Clear();
+            CryptographicOperations.ZeroMemory(expanded);
+            Clear(s1);
+            Clear(s2);
+            Clear(s1Hat);
+            Clear(t);
+        }
     }
 
     /// <summary>
@@ -131,14 +142,27 @@ public static class MLDsa
         }
 
         Span<byte> rnd = stackalloc byte[RndBytes];
-        if (!deterministic)
-        {
-            RandomNumberGenerator.Fill(rnd);
-        }
-
         Span<byte> mu = stackalloc byte[MuBytes];
-        ComputeMu(privateKey.Slice(RhoBytes + KeyBytes, TrBytes), context, message, mu);
-        SignMu(p, privateKey, mu, rnd, signature);
+        try
+        {
+            // The contents of a stackalloc are not defined, so write the zeros of the
+            // deterministic variant instead of counting on the runtime to have done it.
+            if (deterministic)
+            {
+                rnd.Clear();
+            }
+            else
+            {
+                RandomNumberGenerator.Fill(rnd);
+            }
+
+            ComputeMu(privateKey.Slice(RhoBytes + KeyBytes, TrBytes), context, message, mu);
+            SignMu(p, privateKey, mu, rnd, signature);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rnd);
+        }
     }
 
     /// <summary>ML-DSA.Verify, FIPS 204 algorithm 3.</summary>
@@ -165,8 +189,11 @@ public static class MLDsa
         return VerifyMu(p, publicKey, mu, signature);
     }
 
-    /// <summary>ML-DSA.Sign_internal with a caller supplied M' and rnd, FIPS 204 algorithm 7.</summary>
-    internal static void SignInternal(
+    /// <summary>
+    /// ML-DSA.Sign_internal with a caller supplied M' and rnd, FIPS 204 algorithm 7. Returns
+    /// the number of passes through the rejection loop, which the timing tests select on.
+    /// </summary>
+    internal static int SignInternal(
         MLDsaParameters p,
         ReadOnlySpan<byte> privateKey,
         ReadOnlySpan<byte> formattedMessage,
@@ -178,7 +205,7 @@ public static class MLDsa
         h.Absorb(privateKey.Slice(RhoBytes + KeyBytes, TrBytes));
         h.Absorb(formattedMessage);
         h.Squeeze(mu);
-        SignMu(p, privateKey, mu, rnd, signature);
+        return SignMu(p, privateKey, mu, rnd, signature);
     }
 
     /// <summary>ML-DSA.Verify_internal with a caller supplied M', FIPS 204 algorithm 8.</summary>
@@ -216,7 +243,7 @@ public static class MLDsa
         h.Squeeze(mu);
     }
 
-    private static void SignMu(
+    internal static int SignMu(
         MLDsaParameters p,
         ReadOnlySpan<byte> privateKey,
         ReadOnlySpan<byte> mu,
@@ -231,38 +258,6 @@ public static class MLDsa
         int[] s1Hat = new int[l * N];
         int[] s2Hat = new int[k * N];
         int[] t0Hat = new int[k * N];
-        int offset = RhoBytes + KeyBytes + TrBytes;
-        for (int i = 0; i < l; i++)
-        {
-            UnpackEta(p, privateKey.Slice(offset, 32 * p.EtaBits), Poly(s1Hat, i));
-            offset += 32 * p.EtaBits;
-        }
-
-        for (int i = 0; i < k; i++)
-        {
-            UnpackEta(p, privateKey.Slice(offset, 32 * p.EtaBits), Poly(s2Hat, i));
-            offset += 32 * p.EtaBits;
-        }
-
-        for (int i = 0; i < k; i++)
-        {
-            UnpackOffset(privateKey.Slice(offset, 32 * D), 1 << (D - 1), D, Poly(t0Hat, i));
-            offset += 32 * D;
-        }
-
-        NttVector(s1Hat);
-        NttVector(s2Hat);
-        NttVector(t0Hat);
-
-        int[] a = ExpandA(p, rho);
-
-        Span<byte> rhoPrimePrime = stackalloc byte[64];
-        var h = Shake.Shake256();
-        h.Absorb(key);
-        h.Absorb(rnd);
-        h.Absorb(mu);
-        h.Squeeze(rhoPrimePrime);
-
         int[] y = new int[l * N];
         int[] yHat = new int[l * N];
         int[] w = new int[k * N];
@@ -275,147 +270,204 @@ public static class MLDsa
         Span<byte> cTilde = stackalloc byte[p.CTildeBytes];
         Span<int> c = stackalloc int[N];
         Span<int> tmp = stackalloc int[N];
-
+        Span<byte> rhoPrimePrime = stackalloc byte[64];
+        var h = Shake.Shake256();
         int kappa = 0;
-        while (true)
+        try
         {
-            // ExpandMask, FIPS 204 algorithm 34.
+            int offset = RhoBytes + KeyBytes + TrBytes;
             for (int i = 0; i < l; i++)
             {
-                ushort nonce = (ushort)(kappa + i);
-                h = Shake.Shake256();
-                h.Absorb(rhoPrimePrime);
-                h.Absorb([(byte)nonce, (byte)(nonce >> 8)]);
-                h.Squeeze(maskBytes);
-                UnpackOffset(maskBytes, p.Gamma1, p.ZBits, Poly(y, i));
+                UnpackEta(p, privateKey.Slice(offset, 32 * p.EtaBits), Poly(s1Hat, i));
+                offset += 32 * p.EtaBits;
             }
 
-            kappa += l;
-
-            y.CopyTo(yHat, 0);
-            NttVector(yHat);
-            MatrixMultiply(p, a, yHat, w);
             for (int i = 0; i < k; i++)
             {
-                Span<int> wi = Poly(w, i);
-                InvNtt(wi);
-                for (int n = 0; n < N; n++)
-                {
-                    wi[n] = Freeze(wi[n]);
-                    Decompose(p, wi[n], out tmp[n], out _);
-                }
-
-                PackBits(tmp, p.W1Bits, w1Packed.AsSpan(i * 32 * p.W1Bits, 32 * p.W1Bits));
+                UnpackEta(p, privateKey.Slice(offset, 32 * p.EtaBits), Poly(s2Hat, i));
+                offset += 32 * p.EtaBits;
             }
 
-            h = Shake.Shake256();
+            for (int i = 0; i < k; i++)
+            {
+                UnpackOffset(privateKey.Slice(offset, 32 * D), 1 << (D - 1), D, Poly(t0Hat, i));
+                offset += 32 * D;
+            }
+
+            NttVector(s1Hat);
+            NttVector(s2Hat);
+            NttVector(t0Hat);
+
+            int[] a = ExpandA(p, rho);
+
+            h.Absorb(key);
+            h.Absorb(rnd);
             h.Absorb(mu);
-            h.Absorb(w1Packed);
-            h.Squeeze(cTilde);
+            h.Squeeze(rhoPrimePrime);
 
-            SampleInBall(p, cTilde, c);
-            Ntt(c);
-
-            bool reject = false;
-            for (int i = 0; i < l && !reject; i++)
+            while (true)
             {
-                PointwiseMultiply(c, Poly(s1Hat, i), tmp);
-                InvNtt(tmp);
-                Span<int> yi = Poly(y, i);
-                Span<int> zi = Poly(z, i);
-                for (int n = 0; n < N; n++)
+                // ExpandMask, FIPS 204 algorithm 34.
+                for (int i = 0; i < l; i++)
                 {
-                    zi[n] = Center(yi[n] + tmp[n]);
+                    ushort nonce = (ushort)(kappa + i);
+                    h = Shake.Shake256();
+                    h.Absorb(rhoPrimePrime);
+                    h.Absorb([(byte)nonce, (byte)(nonce >> 8)]);
+                    h.Squeeze(maskBytes);
+                    UnpackOffset(maskBytes, p.Gamma1, p.ZBits, Poly(y, i));
                 }
 
-                reject = ExceedsNorm(zi, p.Gamma1 - p.Beta);
+                kappa += l;
+
+                y.CopyTo(yHat, 0);
+                NttVector(yHat);
+                MatrixMultiply(p, a, yHat, w);
+                for (int i = 0; i < k; i++)
+                {
+                    Span<int> wi = Poly(w, i);
+                    InvNtt(wi);
+                    for (int n = 0; n < N; n++)
+                    {
+                        wi[n] = Freeze(wi[n]);
+                        Decompose(p, wi[n], out tmp[n], out _);
+                    }
+
+                    PackBits(tmp, p.W1Bits, w1Packed.AsSpan(i * 32 * p.W1Bits, 32 * p.W1Bits));
+                }
+
+                h = Shake.Shake256();
+                h.Absorb(mu);
+                h.Absorb(w1Packed);
+                h.Squeeze(cTilde);
+
+                SampleInBall(p, cTilde, c);
+                Ntt(c);
+
+                bool reject = false;
+                for (int i = 0; i < l && !reject; i++)
+                {
+                    PointwiseMultiply(c, Poly(s1Hat, i), tmp);
+                    InvNtt(tmp);
+                    Span<int> yi = Poly(y, i);
+                    Span<int> zi = Poly(z, i);
+                    for (int n = 0; n < N; n++)
+                    {
+                        zi[n] = Center(yi[n] + tmp[n]);
+                    }
+
+                    reject = ExceedsNorm(zi, p.Gamma1 - p.Beta);
+                }
+
+                for (int i = 0; i < k && !reject; i++)
+                {
+                    PointwiseMultiply(c, Poly(s2Hat, i), tmp);
+                    InvNtt(tmp);
+                    Span<int> wi = Poly(w, i);
+                    Span<int> ri = Poly(r, i);
+                    Span<int> r1i = Poly(r1, i);
+                    for (int n = 0; n < N; n++)
+                    {
+                        ri[n] = Freeze(wi[n] - tmp[n]);
+                        Decompose(p, ri[n], out r1i[n], out tmp[n]);
+                    }
+
+                    reject = ExceedsNorm(tmp, p.Gamma2 - p.Beta);
+                }
+
+                int hintCount = 0;
+                for (int i = 0; i < k && !reject; i++)
+                {
+                    PointwiseMultiply(c, Poly(t0Hat, i), tmp);
+                    InvNtt(tmp);
+                    for (int n = 0; n < N; n++)
+                    {
+                        tmp[n] = Center(tmp[n]);
+                    }
+
+                    if (ExceedsNorm(tmp, p.Gamma2))
+                    {
+                        reject = true;
+                        break;
+                    }
+
+                    // MakeHint, FIPS 204 algorithm 39, with z = -ct0 and r = w - cs2 + ct0.
+                    Span<int> ri = Poly(r, i);
+                    Span<int> r1i = Poly(r1, i);
+                    for (int n = 0; n < N; n++)
+                    {
+                        Decompose(p, Freeze(ri[n] + tmp[n]), out int high, out _);
+                        // 1 when the high parts differ, without a comparison: the 32-bit
+                        // .NET Framework JIT turns one into a branch, and the hint of an
+                        // attempt that is then rejected is secret.
+                        int diff = high ^ r1i[n];
+                        byte bit = (byte)((uint)(diff | -diff) >> 31);
+                        hint[(i * N) + n] = bit;
+                        hintCount += bit;
+                    }
+                }
+
+                if (reject || hintCount > p.Omega)
+                {
+                    continue;
+                }
+
+                break;
             }
 
-            for (int i = 0; i < k && !reject; i++)
+            // sigEncode, FIPS 204 algorithm 26.
+            cTilde.CopyTo(signature);
+            int sigOffset = p.CTildeBytes;
+            for (int i = 0; i < l; i++)
             {
-                PointwiseMultiply(c, Poly(s2Hat, i), tmp);
-                InvNtt(tmp);
-                Span<int> wi = Poly(w, i);
-                Span<int> ri = Poly(r, i);
-                Span<int> r1i = Poly(r1, i);
-                for (int n = 0; n < N; n++)
-                {
-                    ri[n] = Freeze(wi[n] - tmp[n]);
-                    Decompose(p, ri[n], out r1i[n], out tmp[n]);
-                }
-
-                reject = ExceedsNorm(tmp, p.Gamma2 - p.Beta);
+                PackOffset(Poly(z, i), p.Gamma1, p.ZBits, signature.Slice(sigOffset, 32 * p.ZBits));
+                sigOffset += 32 * p.ZBits;
             }
 
-            int hintCount = 0;
-            for (int i = 0; i < k && !reject; i++)
+            Span<byte> hintBytes = signature.Slice(sigOffset, p.Omega + k);
+            hintBytes.Clear();
+            int index = 0;
+            for (int i = 0; i < k; i++)
             {
-                PointwiseMultiply(c, Poly(t0Hat, i), tmp);
-                InvNtt(tmp);
                 for (int n = 0; n < N; n++)
                 {
-                    tmp[n] = Center(tmp[n]);
+                    if (hint[(i * N) + n] != 0)
+                    {
+                        hintBytes[index++] = (byte)n;
+                    }
                 }
 
-                if (ExceedsNorm(tmp, p.Gamma2))
-                {
-                    reject = true;
-                    break;
-                }
-
-                // MakeHint, FIPS 204 algorithm 39, with z = -ct0 and r = w - cs2 + ct0.
-                Span<int> ri = Poly(r, i);
-                Span<int> r1i = Poly(r1, i);
-                for (int n = 0; n < N; n++)
-                {
-                    Decompose(p, Freeze(ri[n] + tmp[n]), out int high, out _);
-                    byte bit = (byte)(high != r1i[n] ? 1 : 0);
-                    hint[(i * N) + n] = bit;
-                    hintCount += bit;
-                }
+                hintBytes[p.Omega + i] = (byte)index;
             }
-
-            if (reject || hintCount > p.Omega)
-            {
-                continue;
-            }
-
-            break;
         }
-
-        // sigEncode, FIPS 204 algorithm 26.
-        cTilde.CopyTo(signature);
-        int sigOffset = p.CTildeBytes;
-        for (int i = 0; i < l; i++)
+        finally
         {
-            PackOffset(Poly(z, i), p.Gamma1, p.ZBits, signature.Slice(sigOffset, 32 * p.ZBits));
-            sigOffset += 32 * p.ZBits;
+            // Everything that held the key, the mask, or a value from a rejected attempt.
+            // The sponge state gives back what was absorbed, K and rho'' included.
+            h.Clear();
+            CryptographicOperations.ZeroMemory(rhoPrimePrime);
+            CryptographicOperations.ZeroMemory(maskBytes);
+            CryptographicOperations.ZeroMemory(cTilde);
+            CryptographicOperations.ZeroMemory(hint);
+            CryptographicOperations.ZeroMemory(w1Packed);
+            Clear(c);
+            Clear(tmp);
+            Clear(s1Hat);
+            Clear(s2Hat);
+            Clear(t0Hat);
+            Clear(y);
+            Clear(yHat);
+            Clear(w);
+            Clear(z);
+            Clear(r);
+            Clear(r1);
         }
 
-        Span<byte> hintBytes = signature.Slice(sigOffset, p.Omega + k);
-        hintBytes.Clear();
-        int index = 0;
-        for (int i = 0; i < k; i++)
-        {
-            for (int n = 0; n < N; n++)
-            {
-                if (hint[(i * N) + n] != 0)
-                {
-                    hintBytes[index++] = (byte)n;
-                }
-            }
-
-            hintBytes[p.Omega + i] = (byte)index;
-        }
-
-        CryptographicOperations.ZeroMemory(rhoPrimePrime);
-        CryptographicOperations.ZeroMemory(maskBytes);
-        Array.Clear(s1Hat);
-        Array.Clear(s2Hat);
-        Array.Clear(t0Hat);
-        Array.Clear(y);
-        Array.Clear(yHat);
+        return kappa / l;
     }
+
+    private static void Clear(Span<int> values) =>
+        CryptographicOperations.ZeroMemory(System.Runtime.InteropServices.MemoryMarshal.AsBytes(values));
 
     private static bool VerifyMu(MLDsaParameters p, ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> mu, ReadOnlySpan<byte> signature)
     {
@@ -558,76 +610,96 @@ public static class MLDsa
         return a;
     }
 
-    // RejBoundedPoly, FIPS 204 algorithm 31.
-    private static void RejBoundedPoly(MLDsaParameters p, ReadOnlySpan<byte> rhoPrime, ushort nonce, Span<int> poly)
+    // RejBoundedPoly, FIPS 204 algorithm 31. Not constant time: how much of the stream it
+    // reads and where it stores depend on which values it rejects, as in the standard.
+    internal static void RejBoundedPoly(MLDsaParameters p, ReadOnlySpan<byte> rhoPrime, ushort nonce, Span<int> poly)
     {
         var h = Shake.Shake256();
-        h.Absorb(rhoPrime);
-        h.Absorb([(byte)nonce, (byte)(nonce >> 8)]);
-
         Span<byte> block = stackalloc byte[136];
         int count = 0;
-        while (count < N)
+        try
         {
-            h.Squeeze(block);
-            for (int b = 0; b < block.Length && count < N; b++)
+            h.Absorb(rhoPrime);
+            h.Absorb([(byte)nonce, (byte)(nonce >> 8)]);
+            while (count < N)
             {
-                int low = block[b] & 0x0F;
-                int high = block[b] >> 4;
-                if (p.Eta == 2)
+                h.Squeeze(block);
+                for (int b = 0; b < block.Length && count < N; b++)
                 {
-                    if (low < 15)
+                    int low = block[b] & 0x0F;
+                    int high = block[b] >> 4;
+                    if (p.Eta == 2)
                     {
-                        poly[count++] = 2 - (low % 5);
-                    }
+                        if (low < 15)
+                        {
+                            poly[count++] = 2 - Mod5(low);
+                        }
 
-                    if (high < 15 && count < N)
-                    {
-                        poly[count++] = 2 - (high % 5);
+                        if (high < 15 && count < N)
+                        {
+                            poly[count++] = 2 - Mod5(high);
+                        }
                     }
-                }
-                else
-                {
-                    if (low < 9)
+                    else
                     {
-                        poly[count++] = 4 - low;
-                    }
+                        if (low < 9)
+                        {
+                            poly[count++] = 4 - low;
+                        }
 
-                    if (high < 9 && count < N)
-                    {
-                        poly[count++] = 4 - high;
+                        if (high < 9 && count < N)
+                        {
+                            poly[count++] = 4 - high;
+                        }
                     }
                 }
             }
         }
-
-        CryptographicOperations.ZeroMemory(block);
+        finally
+        {
+            h.Clear();
+            CryptographicOperations.ZeroMemory(block);
+        }
     }
+
+    // x mod 5 for x in [0, 15), by a multiply and a shift. The 32-bit .NET Framework JIT
+    // compiles % 5 to a division, whose time can depend on the operand.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int Mod5(int x) => x - (5 * ((x * 205) >> 10));
 
     // SampleInBall, FIPS 204 algorithm 29.
     private static void SampleInBall(MLDsaParameters p, ReadOnlySpan<byte> cTilde, Span<int> c)
     {
         var h = Shake.Shake256();
-        h.Absorb(cTilde);
-
         Span<byte> signBytes = stackalloc byte[8];
-        h.Squeeze(signBytes);
-        ulong signs = BitConverter.ToUInt64(signBytes);
-
-        c.Clear();
         Span<byte> one = stackalloc byte[1];
-        for (int i = N - p.Tau; i < N; i++)
+        try
         {
-            do
-            {
-                h.Squeeze(one);
-            }
-            while (one[0] > i);
+            h.Absorb(cTilde);
+            h.Squeeze(signBytes);
+            ulong signs = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(signBytes);
 
-            int j = one[0];
-            c[i] = c[j];
-            c[j] = 1 - (2 * (int)(signs & 1));
-            signs >>= 1;
+            c.Clear();
+            for (int i = N - p.Tau; i < N; i++)
+            {
+                do
+                {
+                    h.Squeeze(one);
+                }
+                while (one[0] > i);
+
+                int j = one[0];
+                c[i] = c[j];
+                c[j] = 1 - (2 * (int)(signs & 1));
+                signs >>= 1;
+            }
+        }
+        finally
+        {
+            // The challenge of a rejected attempt is not published.
+            h.Clear();
+            CryptographicOperations.ZeroMemory(signBytes);
+            CryptographicOperations.ZeroMemory(one);
         }
     }
 
@@ -641,6 +713,7 @@ public static class MLDsa
             {
                 ReadOnlySpan<int> aij = a.AsSpan(((i * p.L) + j) * N, N);
                 ReadOnlySpan<int> vj = vectorHat.AsSpan(j * N, N);
+#if NET8_0_OR_GREATER
                 if (Avx2.IsSupported)
                 {
                     for (int n = 0; n < N; n += 8)
@@ -651,10 +724,11 @@ public static class MLDsa
                     }
                 }
                 else
+#endif
                 {
                     for (int n = 0; n < N; n++)
                     {
-                        acc[n] += MontgomeryReduce((long)aij[n] * vj[n]);
+                        acc[n] += MontgomeryReduce(Multiply(aij[n], vj[n]));
                     }
                 }
             }
@@ -668,6 +742,7 @@ public static class MLDsa
 
     internal static void PointwiseMultiply(ReadOnlySpan<int> a, ReadOnlySpan<int> b, Span<int> result)
     {
+#if NET8_0_OR_GREATER
         if (Avx2.IsSupported)
         {
             for (int n = 0; n < N; n += 8)
@@ -679,6 +754,7 @@ public static class MLDsa
             return;
         }
 
+#endif
         PointwiseMultiplyScalar(a, b, result);
     }
 
@@ -686,7 +762,7 @@ public static class MLDsa
     {
         for (int n = 0; n < N; n++)
         {
-            result[n] = MontgomeryReduce((long)a[n] * b[n]);
+            result[n] = MontgomeryReduce(Multiply(a[n], b[n]));
         }
     }
 
@@ -701,18 +777,20 @@ public static class MLDsa
     // Forward NTT. Input coefficients below Q in absolute value, output below 9Q.
     internal static void Ntt(Span<int> a)
     {
+#if NET8_0_OR_GREATER
         if (Avx2.IsSupported)
         {
             NttAvx2(a);
+            return;
         }
-        else
-        {
-            NttScalar(a);
-        }
+
+#endif
+        NttScalar(a);
     }
 
     internal static void NttScalar(Span<int> a) => NttScalarLayers(a, 128, 0);
 
+#if NET8_0_OR_GREATER
     // The layers with a butterfly distance of 8 or more work on whole vectors with one
     // zeta per block. The last three layers stay scalar.
     internal static void NttAvx2(Span<int> a)
@@ -735,6 +813,7 @@ public static class MLDsa
 
         NttScalarLayers(a, 4, k);
     }
+#endif
 
     private static void NttScalarLayers(Span<int> a, int firstLen, int k)
     {
@@ -745,7 +824,7 @@ public static class MLDsa
                 int zeta = Zetas[++k];
                 for (int j = start; j < start + len; j++)
                 {
-                    int t = MontgomeryReduce((long)zeta * a[j + len]);
+                    int t = MontgomeryReduce(Multiply(zeta, a[j + len]));
                     a[j + len] = a[j] - t;
                     a[j] += t;
                 }
@@ -757,14 +836,15 @@ public static class MLDsa
     // value, output below Q in absolute value.
     internal static void InvNtt(Span<int> a)
     {
+#if NET8_0_OR_GREATER
         if (Avx2.IsSupported)
         {
             InvNttAvx2(a);
+            return;
         }
-        else
-        {
-            InvNttScalar(a);
-        }
+
+#endif
+        InvNttScalar(a);
     }
 
     internal static void InvNttScalar(Span<int> a)
@@ -772,10 +852,11 @@ public static class MLDsa
         InvNttScalarLayers(a, N, N);
         for (int j = 0; j < N; j++)
         {
-            a[j] = MontgomeryReduce((long)InvNttScale * a[j]);
+            a[j] = MontgomeryReduce(Multiply(InvNttScale, a[j]));
         }
     }
 
+#if NET8_0_OR_GREATER
     internal static void InvNttAvx2(Span<int> a)
     {
         int k = InvNttScalarLayers(a, 8, N);
@@ -800,6 +881,7 @@ public static class MLDsa
             MontgomeryMultiply(scale, Vector256.Create<int>(a.Slice(j, 8))).CopyTo(a.Slice(j, 8));
         }
     }
+#endif
 
     // Runs the layers with butterfly distance below endLen and returns the zeta index reached.
     private static int InvNttScalarLayers(Span<int> a, int endLen, int k)
@@ -813,7 +895,7 @@ public static class MLDsa
                 {
                     int t = a[j];
                     a[j] = t + a[j + len];
-                    a[j + len] = MontgomeryReduce((long)zeta * (t - a[j + len]));
+                    a[j + len] = MontgomeryReduce(Multiply(zeta, t - a[j + len]));
                 }
             }
         }
@@ -821,6 +903,7 @@ public static class MLDsa
         return k;
     }
 
+#if NET8_0_OR_GREATER
     // Lane-wise a * b * 2^-32 mod Q, same contract as MontgomeryReduce. VPMULDQ multiplies
     // the even 32-bit lanes into 64-bit products, so the odd lanes are shifted down and
     // done in a second pass. The low halves of the product and of t * Q are equal, so the
@@ -843,37 +926,56 @@ public static class MLDsa
 
         return Avx2.Blend(Avx2.ShiftRightLogical(even.AsUInt64(), 32).AsInt32(), odd.AsInt32(), 0b10101010);
     }
+#endif
+
+    // The 64-bit product of two ints. A 64-bit process does it in one instruction. A 32-bit
+    // process on .NET Framework multiplies two longs through a runtime helper that takes a
+    // shorter path when both upper halves are zero, so with sign-extended operands its time
+    // depends on their signs. Zero-extended operands always take that path; the signed
+    // product is then the unsigned one with its upper half corrected, without a branch.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static long Multiply(int a, int b)
+    {
+        if (IntPtr.Size == 8)
+        {
+            return (long)a * b;
+        }
+
+        ulong product = (ulong)(uint)a * (uint)b;
+        uint high = (uint)(product >> 32) - (uint)((a >> 31) & b) - (uint)((b >> 31) & a);
+        return (long)(((ulong)high << 32) | (uint)product);
+    }
 
     // For |a| < 2^31 * Q returns a * 2^-32 mod Q, in (-Q, Q).
-    private static int MontgomeryReduce(long a)
+    internal static int MontgomeryReduce(long a)
     {
         int t = unchecked((int)a * QInv);
-        return (int)((a - ((long)t * Q)) >> 32);
+        return (int)((a - Multiply(t, Q)) >> 32);
     }
 
     // Returns a value congruent to a mod Q in [-6283008, 6283008].
-    private static int Reduce32(int a)
+    internal static int Reduce32(int a)
     {
         int t = (a + (1 << 22)) >> 23;
         return a - (t * Q);
     }
 
     // Returns a mod Q in [0, Q).
-    private static int Freeze(int a)
+    internal static int Freeze(int a)
     {
         a = Reduce32(a);
         return a + ((a >> 31) & Q);
     }
 
     // Returns a mod+- Q in [-(Q-1)/2, (Q-1)/2].
-    private static int Center(int a)
+    internal static int Center(int a)
     {
         a = Freeze(a);
         return a - (Q & ((((Q - 1) / 2) - a) >> 31));
     }
 
     // True when any coefficient has absolute value at least bound. Coefficients must be centered.
-    private static bool ExceedsNorm(ReadOnlySpan<int> a, int bound)
+    internal static bool ExceedsNorm(ReadOnlySpan<int> a, int bound)
     {
         int over = 0;
         for (int n = 0; n < a.Length; n++)
@@ -886,7 +988,7 @@ public static class MLDsa
     }
 
     // Decompose, FIPS 204 algorithm 36, for a in [0, Q).
-    private static void Decompose(MLDsaParameters p, int a, out int high, out int low)
+    internal static void Decompose(MLDsaParameters p, int a, out int high, out int low)
     {
         int a1 = (a + 127) >> 7;
         if (p.Gamma2 == (Q - 1) / 32)
@@ -907,7 +1009,7 @@ public static class MLDsa
     }
 
     // UseHint, FIPS 204 algorithm 40, for a in [0, Q). Hints are public.
-    private static int UseHint(MLDsaParameters p, int a, byte hint)
+    internal static int UseHint(MLDsaParameters p, int a, byte hint)
     {
         Decompose(p, a, out int a1, out int a0);
         if (hint == 0)
@@ -929,7 +1031,7 @@ public static class MLDsa
     }
 
     // SimpleBitPack, FIPS 204 algorithm 16.
-    private static void PackBits(ReadOnlySpan<int> values, int bits, Span<byte> destination)
+    internal static void PackBits(ReadOnlySpan<int> values, int bits, Span<byte> destination)
     {
         ulong acc = 0;
         int accBits = 0;
@@ -948,7 +1050,7 @@ public static class MLDsa
     }
 
     // SimpleBitUnpack, FIPS 204 algorithm 18.
-    private static void UnpackBits(ReadOnlySpan<byte> source, int bits, Span<int> values)
+    internal static void UnpackBits(ReadOnlySpan<byte> source, int bits, Span<int> values)
     {
         ulong acc = 0;
         int accBits = 0;
@@ -969,20 +1071,26 @@ public static class MLDsa
     }
 
     // BitPack, FIPS 204 algorithm 17: stores upper - w.
-    private static void PackOffset(ReadOnlySpan<int> values, int upper, int bits, Span<byte> destination)
+    internal static void PackOffset(ReadOnlySpan<int> values, int upper, int bits, Span<byte> destination)
     {
         Span<int> mapped = stackalloc int[N];
-        for (int n = 0; n < N; n++)
+        try
         {
-            mapped[n] = upper - values[n];
-        }
+            for (int n = 0; n < N; n++)
+            {
+                mapped[n] = upper - values[n];
+            }
 
-        PackBits(mapped, bits, destination);
-        mapped.Clear();
+            PackBits(mapped, bits, destination);
+        }
+        finally
+        {
+            Clear(mapped);
+        }
     }
 
     // BitUnpack, FIPS 204 algorithm 19.
-    private static void UnpackOffset(ReadOnlySpan<byte> source, int upper, int bits, Span<int> values)
+    internal static void UnpackOffset(ReadOnlySpan<byte> source, int upper, int bits, Span<int> values)
     {
         UnpackBits(source, bits, values);
         for (int n = 0; n < N; n++)
@@ -991,7 +1099,7 @@ public static class MLDsa
         }
     }
 
-    private static void UnpackEta(MLDsaParameters p, ReadOnlySpan<byte> source, Span<int> values)
+    internal static void UnpackEta(MLDsaParameters p, ReadOnlySpan<byte> source, Span<int> values)
     {
         UnpackBits(source, p.EtaBits, values);
         int invalid = 0;

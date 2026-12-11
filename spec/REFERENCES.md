@@ -59,6 +59,13 @@ Test data:
   samples produced by the server's integration tests. Distributed under
   the NIST software notice: not subject to US copyright, provided as
   is, with NIST to be acknowledged and changes noted.
+* [ACVP ML-DSA specification](https://pages.nist.gov/ACVP/draft-celi-acvp-ml-dsa.html).
+  Tables 1 and 2 are known answers for the rejection cases of signing,
+  the source of `vectors/mldsa-rejection.txt`.
+* [Wycheproof](https://github.com/C2SP/wycheproof). Test vectors for
+  known weaknesses and edge cases of cryptographic algorithms, started
+  at Google and now kept by the C2SP project. The source of the
+  `vectors/wycheproof-` files. Apache License 2.0.
 
 ## White House and OMB (US)
 

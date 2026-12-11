@@ -58,11 +58,55 @@ and tests.
 
 | Directory | Implementation | Harness |
 | --- | --- | --- |
-| `dotnet/` | C#, .NET 10, AVX2 where available | `test/Pqc.Harness` |
+| `dotnet/` | C#, .NET Standard 2.0, .NET 8 and .NET 10 | `test/Pqc.Harness` |
 | `c/` | C11, CMake, no dependencies | `harness/harness.c` |
 | `rust/` | Rust 2024, no dependencies, no unsafe | `examples/harness.rs` |
 
-None of them has been reviewed for side channels.
+The .NET 8 and .NET 10 builds use AVX2 where the processor has it. The
+.NET Standard 2.0 build, which is what .NET Framework loads, has no AVX2
+path and runs the scalar code. The .NET tests run on .NET Framework
+4.8.1, .NET 8 and .NET 10.
+
+.NET 10 has ML-DSA built in, and the `Microsoft.Bcl.Cryptography`
+package brings the same types to .NET 8 and .NET Framework. Both call
+the operating system and work only where it provides ML-DSA: Windows
+with post-quantum support in CNG, or Linux with OpenSSL 3.5 or later.
+This implementation is managed code and runs wherever .NET does. The
+tests check it against the built-in where that is available.
+
+## Side channels
+
+The C and Rust implementations have not been examined for side
+channels.
+
+The .NET implementation has been tested for running time that depends
+on secret values. `dotnet/test/Pqc.Timing` measures it in the manner of
+dudect, and the machine code the JIT produces for the arithmetic was
+read for branches and divisions on secrets. This was done on .NET
+Framework 4.8.1 as a 32-bit and as a 64-bit process, and on .NET 8 and
+.NET 10, on x64; and on .NET 8 and .NET 10 on ARM64. No dependence on
+the private key was found in signing. A pass means none was seen at the
+sample size used, on those machines. It is not a proof.
+
+Running time does depend on these, by design:
+
+* the number of passes through the rejection loop in signing, and which
+  of its checks ended a pass. FIPS 204 treats the count as public;
+* the number of hints, which is in the signature;
+* the sampling of s1 and s2 in key generation and of the challenge in
+  signing, both by rejection.
+
+Secrets are cleared from the buffers the code owns when key generation
+and signing return or throw. Values the runtime holds are out of reach:
+local variables of the Keccak permutation, scalar temporaries, and
+copies the garbage collector leaves when it moves an array.
+
+On the ARM64 machine tested, a polynomial of all zeros takes a few
+nanoseconds less to transform than a random one. A reference C
+implementation measured the same way on the same machine shows the same
+difference, so it comes from the processor and not from this code.
+
+Not examined: power and electromagnetic analysis, and fault injection.
 
 ## Conformance tests
 
@@ -113,6 +157,10 @@ value` lines, values in hex, and lines starting with `#` are comments.
 | `mldsa-keygen.txt` | `set`, `tcId`, `seed`, `pk`, `sk` |
 | `mldsa-siggen.txt` | `set`, `tcId`, `sk`, `msg`, `ctx`, `rnd`, `sig` |
 | `mldsa-sigver.txt` | `set`, `tcId`, `reason`, `pk`, `msg`, `ctx`, `sig`, `result` (`pass` or `fail`) |
+| `mldsa-rejection.txt` | `set`, `tcId`, `rejections`, `seed`, `keyHash`, `mprime`, `sigHash` |
+| `wycheproof-mldsa-verify.txt` | `set`, `tcId`, `comment`, `flags`, `pk`, `msg`, `ctx`, `sig`, `result` |
+| `wycheproof-mldsa-sign-seed.txt` | `set`, `tcId`, `comment`, `flags`, `seed`, `msg`, `ctx`, `mu`, `rnd`, `sigHash`, `result` |
+| `wycheproof-mldsa-sign-noseed.txt` | `set`, `tcId`, `comment`, `flags`, `sk`, `msg`, `ctx`, `mu`, `result` |
 
 The ML-DSA files are a selection from the `gen-val/json-files` of
 [NIST ACVP-Server](https://github.com/usnistgov/ACVP-Server), converted
@@ -121,3 +169,25 @@ in the source file. Only the external, pure (not pre-hash) groups are
 taken. ACVP-Server describes those files as samples produced by its
 integration tests. They are used here as an independent check, not as a
 certification. `shake.txt` is generated with Python's `hashlib`.
+
+`mldsa-rejection.txt` is tables 1 and 2 of NIST's
+[ACVP ML-DSA specification](https://pages.nist.gov/ACVP/draft-celi-acvp-ml-dsa.html):
+inputs to ML-DSA.Sign_internal, deterministic, that take the rejection
+loop through each of its four checks, and inputs that take it round
+many times. Random inputs do not reach all four; one of them fails
+about once in 10^8 signatures. `keyHash` is SHA-256 of the public key
+followed by the private key, `sigHash` SHA-256 of the signature, and
+`rejections`, where given, the number of rejected attempts.
+
+The `wycheproof-` files are converted from
+[Wycheproof](https://github.com/C2SP/wycheproof) (`testvectors_v1`, at
+commit c0cfeee06548): malformed and boundary-case signatures, keys and
+contexts. A case with `mu` and no `msg` signs mu directly. Signatures
+that signing must produce are given as `sigHash`. Left out are the
+valid signatures in the verify files with nothing particular about
+them, and the valid cases of the sign-from-private-key files, which
+repeat the sign-from-seed ones. The .NET tests run all four files.
+`conformance.py` runs the verify cases against every implementation.
+It leaves out the malformed private keys, because FIPS 204 does not
+say what signing does with one and the Python reference does not
+check for them.

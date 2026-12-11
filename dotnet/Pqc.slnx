@@ -8,5 +8,6 @@
   <Folder Name="/test/">
     <Project Path="test/Pqc.Harness/Pqc.Harness.csproj" />
     <Project Path="test/Pqc.Tests/Pqc.Tests.csproj" />
+    <Project Path="test/Pqc.Timing/Pqc.Timing.csproj" />
   </Folder>
 </Solution>
