@@ -145,7 +145,13 @@ public static class MLDsa
         Span<byte> mu = stackalloc byte[MuBytes];
         try
         {
-            if (!deterministic)
+            // The contents of a stackalloc are not defined, so write the zeros of the
+            // deterministic variant instead of counting on the runtime to have done it.
+            if (deterministic)
+            {
+                rnd.Clear();
+            }
+            else
             {
                 RandomNumberGenerator.Fill(rnd);
             }
