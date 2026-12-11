@@ -20,6 +20,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- The built-in ML-DSA: in the runtime on .NET 10, from this package before it. -->
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0'">
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="..\..\..\spec\vectors\*.txt" LinkBase="vectors" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
