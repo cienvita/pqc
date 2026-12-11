@@ -256,7 +256,10 @@ internal sealed class FixedTimeEqualsCase : Case
 // the classes so that only the secret parts differ:
 // * every key has the same rho, so ExpandA does the same work;
 // * only inputs that sign in one pass of the rejection loop are used, because the number
-//   of passes is public by design and would otherwise dominate.
+//   of passes is public by design and would otherwise dominate;
+// * every signature has the same number of hints. The count is in the signature, and
+//   the time to write the hints follows it. The fixed keys shift its distribution by a
+//   few hints, which is enough to show at large sample sizes.
 // The secret parts (K, s1, s2, t0) of a random key are uniform over their valid
 // encodings; signing does not need them to be consistent with a public key. The fixed key
 // is either one such draw or, for the extreme variant, the all-zero encoding: every s1
@@ -289,7 +292,12 @@ internal sealed class SignCase : Case
 
     public override void Prepare(int cls, Random random)
     {
-        _pools ??= [BuildPool(fixedKey: true), BuildPool(fixedKey: false)];
+        if (_pools is null)
+        {
+            int hints = TypicalHintCount();
+            _pools = [BuildPool(fixedKey: true, hints), BuildPool(fixedKey: false, hints)];
+        }
+
         var entry = _pools[cls][random.Next(PoolSize)];
         entry.Sk.CopyTo(_sk, 0);
         entry.Message.CopyTo(_message, 0);
@@ -298,7 +306,34 @@ internal sealed class SignCase : Case
 
     public override void Run() => MLDsa.SignInternal(_p, _sk, _message, _rnd, _signature);
 
-    private (byte[] Sk, byte[] Message, byte[] Rnd)[] BuildPool(bool fixedKey)
+    // The median hint count over one-pass signatures with random keys.
+    private int TypicalHintCount()
+    {
+        var random = new Random(9);
+        int[] counts = new int[65];
+        byte[] signature = new byte[_p.SignatureBytes];
+        byte[] message = new byte[34];
+        byte[] rnd = new byte[32];
+        for (int filled = 0; filled < counts.Length;)
+        {
+            random.NextBytes(message);
+            random.NextBytes(rnd);
+            message[0] = 0;
+            message[1] = 0;
+            if (MLDsa.SignInternal(_p, RandomKey(random), message, rnd, signature) == 1)
+            {
+                counts[filled++] = HintCount(signature);
+            }
+        }
+
+        Array.Sort(counts);
+        return counts[counts.Length / 2];
+    }
+
+    // The last byte of the hint encoding is the running total after the last polynomial.
+    private static int HintCount(byte[] signature) => signature[signature.Length - 1];
+
+    private (byte[] Sk, byte[] Message, byte[] Rnd)[] BuildPool(bool fixedKey, int hints)
     {
         var random = new Random(fixedKey ? 7 : 8);
         var pool = new (byte[], byte[], byte[])[PoolSize];
@@ -316,7 +351,7 @@ internal sealed class SignCase : Case
             // M' for an empty context: a zero byte and a zero length, then the message.
             message[0] = 0;
             message[1] = 0;
-            if (MLDsa.SignInternal(_p, sk, message, rnd, signature) == 1)
+            if (MLDsa.SignInternal(_p, sk, message, rnd, signature) == 1 && HintCount(signature) == hints)
             {
                 pool[filled++] = (sk, message, rnd);
             }
