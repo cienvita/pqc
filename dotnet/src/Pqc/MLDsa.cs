@@ -397,7 +397,11 @@ public static class MLDsa
                     for (int n = 0; n < N; n++)
                     {
                         Decompose(p, Freeze(ri[n] + tmp[n]), out int high, out _);
-                        byte bit = (byte)(high != r1i[n] ? 1 : 0);
+                        // 1 when the high parts differ, without a comparison: the 32-bit
+                        // .NET Framework JIT turns one into a branch, and the hint of an
+                        // attempt that is then rejected is secret.
+                        int diff = high ^ r1i[n];
+                        byte bit = (byte)((uint)(diff | -diff) >> 31);
                         hint[(i * N) + n] = bit;
                         hintCount += bit;
                     }
