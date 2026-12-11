@@ -139,6 +139,10 @@ def vector_checks():
     for r in records("mldsa-sigver.txt"):
         request = ("verify", r["set"], r["pk"], r["msg"], r["ctx"], r["sig"])
         yield f"sigver tcId {r['tcId']} ({r['reason']})", request, "true" if r["result"] == "pass" else "false"
+    for r in records("wycheproof-mldsa-verify.txt"):
+        request = ("verify", r["set"], r["pk"], r["msg"], r["ctx"], r["sig"])
+        label = f"wycheproof verify {r['set']} tcId {r['tcId']} ({r['comment']})"
+        yield label, request, "true" if r["result"] == "pass" else "false"
 
 
 def generated_checks():

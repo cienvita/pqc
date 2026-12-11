@@ -118,6 +118,10 @@ value` lines, values in hex, and lines starting with `#` are comments.
 | `mldsa-keygen.txt` | `set`, `tcId`, `seed`, `pk`, `sk` |
 | `mldsa-siggen.txt` | `set`, `tcId`, `sk`, `msg`, `ctx`, `rnd`, `sig` |
 | `mldsa-sigver.txt` | `set`, `tcId`, `reason`, `pk`, `msg`, `ctx`, `sig`, `result` (`pass` or `fail`) |
+| `mldsa-rejection.txt` | `set`, `tcId`, `rejections`, `seed`, `keyHash`, `mprime`, `sigHash` |
+| `wycheproof-mldsa-verify.txt` | `set`, `tcId`, `comment`, `flags`, `pk`, `msg`, `ctx`, `sig`, `result` |
+| `wycheproof-mldsa-sign-seed.txt` | `set`, `tcId`, `comment`, `flags`, `seed`, `msg`, `ctx`, `mu`, `rnd`, `sigHash`, `result` |
+| `wycheproof-mldsa-sign-noseed.txt` | `set`, `tcId`, `comment`, `flags`, `sk`, `msg`, `ctx`, `mu`, `result` |
 
 The ML-DSA files are a selection from the `gen-val/json-files` of
 [NIST ACVP-Server](https://github.com/usnistgov/ACVP-Server), converted
@@ -126,3 +130,25 @@ in the source file. Only the external, pure (not pre-hash) groups are
 taken. ACVP-Server describes those files as samples produced by its
 integration tests. They are used here as an independent check, not as a
 certification. `shake.txt` is generated with Python's `hashlib`.
+
+`mldsa-rejection.txt` is tables 1 and 2 of NIST's
+[ACVP ML-DSA specification](https://pages.nist.gov/ACVP/draft-celi-acvp-ml-dsa.html):
+inputs to ML-DSA.Sign_internal, deterministic, that take the rejection
+loop through each of its four checks, and inputs that take it round
+many times. Random inputs do not reach all four; one of them fails
+about once in 10^8 signatures. `keyHash` is SHA-256 of the public key
+followed by the private key, `sigHash` SHA-256 of the signature, and
+`rejections`, where given, the number of rejected attempts.
+
+The `wycheproof-` files are converted from
+[Wycheproof](https://github.com/C2SP/wycheproof) (`testvectors_v1`, at
+commit c0cfeee06548): malformed and boundary-case signatures, keys and
+contexts. A case with `mu` and no `msg` signs mu directly. Signatures
+that signing must produce are given as `sigHash`. Left out are the
+valid signatures in the verify files with nothing particular about
+them, and the valid cases of the sign-from-private-key files, which
+repeat the sign-from-seed ones. The .NET tests run all four files.
+`conformance.py` runs the verify cases against every implementation.
+It leaves out the malformed private keys, because FIPS 204 does not
+say what signing does with one and the Python reference does not
+check for them.
