@@ -35,6 +35,8 @@ case does not behave as expected. .NET Framework runs as a 64-bit process; add
 | `fixed-time-equals` | equal buffers | different buffers; on .NET Framework this is the library's own stand-in |
 | `sign-*-fixed-key` | one private key | a new private key for each signature |
 | `sign-*-extreme-key` | every s1 and s2 coefficient eta, every t0 coefficient 2^12 | a new private key for each signature |
+| `hedged-sign-*` | one private key | a new private key for each signature; hedged signing through the public API |
+| `bcl-hedged-sign-*` | the same, signed by the BCL's ML-DSA | the same; a control, present where the operating system has ML-DSA |
 
 The signing cases hold the public influences on signing time equal between the classes:
 every key has the same rho, only inputs that sign in one pass of the rejection loop are
@@ -45,6 +47,12 @@ The hint count is held equal because it is public (it is in the signature) and s
 time follows it. Without that, `sign-ML-DSA-44-extreme-key` on .NET 8 reached |t| of 9
 at 120000 measurements, on x64 and on ARM64, with a mean of 61 hints in one class and 63
 in the other; with it, 1.5.
+
+The hedged cases hold nothing public equal, because the BCL gives no handle on rnd: the
+number of passes through the rejection loop varies from one signature to the next, the
+same way in both classes. That makes them noisier than the `sign-*` cases and less able
+to see a small difference. They are there so that this library and the BCL are measured
+the same way.
 
 Not covered: key generation and the number of passes through the rejection loop, both of
 which vary with their input by design (rejection sampling), and verification, which

@@ -7,7 +7,7 @@ internal static class Cases
         MLDsaParameters p44 = MLDsaParameters.MLDsa44;
         MLDsaParameters p65 = MLDsaParameters.MLDsa65;
         MLDsaParameters p87 = MLDsaParameters.MLDsa87;
-        return
+        List<Case> cases =
         [
             new EarlyExitControl(),
             new SameDistributionControl(),
@@ -25,7 +25,20 @@ internal static class Cases
             new SignCase(p65, extreme: true),
             new SignCase(p87, extreme: false),
             new SignCase(p87, extreme: true),
+            new HedgedSignCase(p44, bcl: false),
+            new HedgedSignCase(p65, bcl: false),
+            new HedgedSignCase(p87, bcl: false),
         ];
+
+        // The same test on the BCL's ML-DSA, where the operating system has one.
+        if (HedgedSignCase.BclSupported)
+        {
+            cases.Add(new HedgedSignCase(p44, bcl: true));
+            cases.Add(new HedgedSignCase(p65, bcl: true));
+            cases.Add(new HedgedSignCase(p87, bcl: true));
+        }
+
+        return cases;
     }
 
     internal static int Sink;
