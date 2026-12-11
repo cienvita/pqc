@@ -9,7 +9,7 @@ namespace Pqc;
 
 /// <summary>
 /// ML-DSA (FIPS 204). Scalar implementation.
-/// Not reviewed for side channels; do not use it to protect real keys.
+/// Tested for timing side channels (see spec/README.md) but not audited.
 /// </summary>
 public static class MLDsa
 {
@@ -610,7 +610,8 @@ public static class MLDsa
         return a;
     }
 
-    // RejBoundedPoly, FIPS 204 algorithm 31.
+    // RejBoundedPoly, FIPS 204 algorithm 31. Not constant time: how much of the stream it
+    // reads and where it stores depend on which values it rejects, as in the standard.
     internal static void RejBoundedPoly(MLDsaParameters p, ReadOnlySpan<byte> rhoPrime, ushort nonce, Span<int> poly)
     {
         var h = Shake.Shake256();

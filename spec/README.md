@@ -67,7 +67,46 @@ The .NET 8 and .NET 10 builds use AVX2 where the processor has it. The
 path and runs the scalar code. The .NET tests run on .NET Framework
 4.8.1, .NET 8 and .NET 10.
 
-None of them has been reviewed for side channels.
+.NET 10 has ML-DSA built in, and the `Microsoft.Bcl.Cryptography`
+package brings the same types to .NET 8 and .NET Framework. Both call
+the operating system and work only where it provides ML-DSA: Windows
+with post-quantum support in CNG, or Linux with OpenSSL 3.5 or later.
+This implementation is managed code and runs wherever .NET does. The
+tests check it against the built-in where that is available.
+
+## Side channels
+
+The C and Rust implementations have not been examined for side
+channels.
+
+The .NET implementation has been tested for running time that depends
+on secret values. `dotnet/test/Pqc.Timing` measures it in the manner of
+dudect, and the machine code the JIT produces for the arithmetic was
+read for branches and divisions on secrets. This was done on .NET
+Framework 4.8.1 as a 32-bit and as a 64-bit process, and on .NET 8 and
+.NET 10, on x64; and on .NET 8 and .NET 10 on ARM64. No dependence on
+the private key was found in signing. A pass means none was seen at the
+sample size used, on those machines. It is not a proof.
+
+Running time does depend on these, by design:
+
+* the number of passes through the rejection loop in signing, and which
+  of its checks ended a pass. FIPS 204 treats the count as public;
+* the number of hints, which is in the signature;
+* the sampling of s1 and s2 in key generation and of the challenge in
+  signing, both by rejection.
+
+Secrets are cleared from the buffers the code owns when key generation
+and signing return or throw. Values the runtime holds are out of reach:
+local variables of the Keccak permutation, scalar temporaries, and
+copies the garbage collector leaves when it moves an array.
+
+On the ARM64 machine tested, a polynomial of all zeros takes a few
+nanoseconds less to transform than a random one. A reference C
+implementation measured the same way on the same machine shows the same
+difference, so it comes from the processor and not from this code.
+
+Not examined: power and electromagnetic analysis, and fault injection.
 
 ## Conformance tests
 
