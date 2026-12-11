@@ -243,7 +243,7 @@ public static class MLDsa
         h.Squeeze(mu);
     }
 
-    private static int SignMu(
+    internal static int SignMu(
         MLDsaParameters p,
         ReadOnlySpan<byte> privateKey,
         ReadOnlySpan<byte> mu,
