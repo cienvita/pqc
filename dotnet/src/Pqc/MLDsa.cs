@@ -953,7 +953,8 @@ public static class MLDsa
         return (int)((a - Multiply(t, Q)) >> 32);
     }
 
-    // Returns a value congruent to a mod Q in [-6283008, 6283008].
+    // Returns a value congruent to a mod Q in [-6283009, 6283008]
+    // for a up to 2^31 - 2^22 - 1.
     internal static int Reduce32(int a)
     {
         int t = (a + (1 << 22)) >> 23;
