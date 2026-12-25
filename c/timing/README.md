@@ -16,7 +16,8 @@ does not behave as expected.
 
 What the compiler does with the source decides the result, so a run covers one compiler,
 one set of flags and one processor. Pick the compiler with `CC` and the flags with
-`CMAKE_BUILD_TYPE` or `CMAKE_C_FLAGS` when configuring. The first line of the output names
+`CMAKE_BUILD_TYPE` or `CMAKE_C_FLAGS` when configuring. For MSVC, configure with
+`-G "Visual Studio 17 2022" -A x64` or `-A Win32` and build with `--config Release`. The first line of the output names
 the compiler.
 
 Differences from the .NET test:

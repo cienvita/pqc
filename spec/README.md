@@ -86,7 +86,7 @@ not a proof.
 | Implementation | Timing test | Measured on |
 | --- | --- | --- |
 | .NET | `dotnet/test/Pqc.Timing` | .NET Framework 4.8.1 as a 32-bit and a 64-bit process, .NET 8 and .NET 10, on x64; .NET 8 and .NET 10 on ARM64 |
-| C | `c/timing` | gcc 15.1 and clang 22 at `-O3`, on x64 |
+| C | `c/timing` | gcc 15.1 and clang 22 at `-O3`, and MSVC 19.44 at `/O2` as a 64-bit and as a 32-bit process, on x64 |
 | Rust | `rust/TIMING.md` | rustc 1.99.1, release profile, as a 64-bit and as a 32-bit process, on x64 |
 
 The .NET machine code was read on each of those runtimes. The C and
@@ -106,8 +106,18 @@ two multiply instructions and no jump. clang at `-Oz` calls a library
 routine for the 64-bit shifts in the bit packing, on 32-bit targets;
 the shift count there is a position, not a secret.
 
-Not done: any measurement of the C code as a 32-bit build, any
-measurement of either on ARM, and anything with MSVC. On an ARM core
+The MSVC assembly was searched in the same way, for 64-bit and 32-bit
+x86 at `/O2`, `/O1` and `/Od`. There is no division on a secret. The
+optimised 32-bit builds call a library routine only for the 64-bit
+shifts in the bit packing. The unoptimised 32-bit build (`/Od`, the
+Debug configuration) calls `__allmul` for the 64-bit products in the
+Montgomery reduction, and that routine takes a shorter path when the
+upper halves of its operands are zero: do not use an unoptimised
+32-bit MSVC build with real keys. MSVC gets no barrier in Decompose,
+and the timing test did not report a jump there.
+
+Not done: any measurement of the gcc or clang C code as a 32-bit
+build, and any measurement of either implementation on ARM. On an ARM core
 whose multiplier finishes early for small operands, such as the
 Cortex-M3, the 64-bit products take a time that depends on their
 operands, and nothing here avoids that.
