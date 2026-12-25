@@ -35,3 +35,10 @@ add_test(NAME malformed COMMAND malformed)
 add_executable(arithmetic test/arithmetic.c src/shake.c)
 target_include_directories(arithmetic PRIVATE include src)
 add_test(NAME arithmetic COMMAND arithmetic)
+
+# Not a test: see timing/README.md. Takes in src/mldsa.c like the arithmetic test.
+add_executable(pqc-timing timing/timing.c src/shake.c)
+target_include_directories(pqc-timing PRIVATE include src)
+if(NOT MSVC)
+  target_link_libraries(pqc-timing PRIVATE m)
+endif()
