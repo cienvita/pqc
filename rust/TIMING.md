@@ -13,6 +13,9 @@ Options are environment variables: `PQC_TIMING_N` (measurements per case),
 `PQC_TIMING_THRESHOLD` (|t|, 10 by default) and `PQC_TIMING_CASES` (case name prefixes
 separated by spaces). The test fails when a case does not behave as expected.
 
+Add `--target i686-pc-windows-msvc`, or another 32-bit target that is installed, to
+measure a 32-bit build.
+
 Run it with `--release`. Without it the code is compiled with overflow checks, which
 branch on the values being checked.
 

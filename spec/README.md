@@ -87,7 +87,7 @@ not a proof.
 | --- | --- | --- |
 | .NET | `dotnet/test/Pqc.Timing` | .NET Framework 4.8.1 as a 32-bit and a 64-bit process, .NET 8 and .NET 10, on x64; .NET 8 and .NET 10 on ARM64 |
 | C | `c/timing` | gcc 15.1 and clang 22 at `-O3`, on x64 |
-| Rust | `rust/TIMING.md` | rustc 1.99.1, release profile, on x64 |
+| Rust | `rust/TIMING.md` | rustc 1.99.1, release profile, as a 64-bit and as a 32-bit process, on x64 |
 
 The .NET machine code was read on each of those runtimes. The C and
 Rust reading was narrower. The C object code from gcc and clang at
@@ -97,10 +97,20 @@ looked at in an `-O2` build without inlining. The Rust output at
 opt-level 3, `s` and `z` was searched for divisions, and the norm check
 and the NTT were read at opt-level 3. All on x64.
 
-The C and Rust code has not been measured or read on ARM64, on any
-32-bit target, or as built by MSVC. On a 32-bit target the 64-bit
-products in the Montgomery reduction may become a library call or an
-instruction whose time depends on its operands.
+For other targets the C and Rust code was compiled and its assembly
+searched, without being run: the C code for 32-bit x86 (gcc and
+clang), ARM64, ARMv7-A and ARMv7-M (clang), and the Rust code for
+32-bit x86. None has a division on a secret or a library call for a
+64-bit multiplication, and on 32-bit x86 the Montgomery reduction is
+two multiply instructions and no jump. clang at `-Oz` calls a library
+routine for the 64-bit shifts in the bit packing, on 32-bit targets;
+the shift count there is a position, not a secret.
+
+Not done: any measurement of the C code as a 32-bit build, any
+measurement of either on ARM, and anything with MSVC. On an ARM core
+whose multiplier finishes early for small operands, such as the
+Cortex-M3, the 64-bit products take a time that depends on their
+operands, and nothing here avoids that.
 
 Whether the C and Rust code runs in constant time depends on the
 compiler as well as on the source. Two cases were found and changed:
