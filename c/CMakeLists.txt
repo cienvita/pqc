@@ -26,3 +26,12 @@ enable_testing()
 add_executable(roundtrip test/roundtrip.c)
 target_link_libraries(roundtrip PRIVATE pqc)
 add_test(NAME roundtrip COMMAND roundtrip)
+
+add_executable(malformed test/malformed.c)
+target_link_libraries(malformed PRIVATE pqc)
+add_test(NAME malformed COMMAND malformed)
+
+# Takes in src/mldsa.c to reach its static functions, so it does not link the library.
+add_executable(arithmetic test/arithmetic.c src/shake.c)
+target_include_directories(arithmetic PRIVATE include src)
+add_test(NAME arithmetic COMMAND arithmetic)
