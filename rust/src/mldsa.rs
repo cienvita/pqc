@@ -903,3 +903,6 @@ pub fn verify(p: &Params, pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> bool
         .fold(0, |diff, (a, b)| diff | (a ^ b))
         == 0
 }
+
+#[cfg(test)]
+mod tests;
