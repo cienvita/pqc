@@ -665,6 +665,9 @@ int pqc_mldsa_sign_mu(const pqc_mldsa_params *p, const uint8_t *sk,
     wipe(t0_hat, sizeof(t0_hat));
     wipe(y, sizeof(y));
     wipe(y_hat, sizeof(y_hat));
+    /* With the signature, w gives c*s2 - c*t0 and r gives c*t0. */
+    wipe(w, sizeof(w));
+    wipe(r, sizeof(r));
     wipe(tmp, sizeof(tmp));
     if (passes) {
         *passes = count;
