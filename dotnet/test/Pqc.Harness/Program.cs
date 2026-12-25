@@ -82,6 +82,24 @@ static string Run(string[] args)
             return Convert.ToHexString(sig);
         }
 
+        case [("sign-internal" or "sign-mu") and var op, var set, var sk, var data, var rnd]:
+        {
+            MLDsaParameters p = Parameters(set);
+            byte[] key = Hex(sk);
+            byte[] input = Hex(data);
+            byte[] random = Hex(rnd);
+            if (key.Length != p.PrivateKeyBytes || random.Length != 32 || (op == "sign-mu" && input.Length != 64))
+            {
+                throw new ArgumentException("bad private key, rnd or mu length");
+            }
+
+            byte[] sig = new byte[p.SignatureBytes];
+            int passes = op == "sign-mu"
+                ? MLDsa.SignMu(p, key, input, random, sig)
+                : MLDsa.SignInternal(p, key, input, random, sig);
+            return Convert.ToHexString(sig) + " " + passes;
+        }
+
         case ["verify", var set, var pk, var msg, var ctx, var sig]:
             return MLDsa.Verify(Parameters(set), Hex(pk), Hex(msg), Hex(ctx), Hex(sig)) ? "true" : "false";
 

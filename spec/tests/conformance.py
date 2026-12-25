@@ -7,14 +7,18 @@ through its harness, a program that reads one command per line on stdin
 and writes one result line on stdout; see ../README.md for the protocol.
 "reference" is the Python code in ../reference, called in process.
 
-Two kinds of check are run:
+Three kinds of check are run:
 
 * the known answers in ../vectors
 * inputs from a fixed-seed generator, where the expected answer comes
   from the Python reference
+* malformed private keys, which every implementation refuses and the
+  reference does not check for
 """
 
 import argparse
+import functools
+import hashlib
 import pathlib
 import random
 import subprocess
@@ -75,7 +79,16 @@ class Reference:
         p = fips204.PARAMS[name]
         data = [from_hex(x) for x in rest]
         if op == "keygen":
+            if len(data[0]) != 32:
+                return "error bad seed length"
             return " ".join(to_hex(x) for x in fips204.keygen(p, *data))
+        if op.startswith("sign") and len(data[0]) != p.sk_bytes:
+            return "error bad private key length"
+        if op in ("sign-internal", "sign-mu"):
+            sk, data, rnd = data
+            mu = data if op == "sign-mu" else fips204.H(sk[64:128] + data, 64)
+            sig, passes = fips204.sign_mu(p, sk, mu, rnd)
+            return f"{to_hex(sig)} {passes}"
         if op == "sign":
             try:
                 return to_hex(fips204.sign(p, *data))
@@ -127,8 +140,53 @@ def records(name):
         yield record
 
 
+def sha256(*fields):
+    return hashlib.sha256(b"".join(from_hex(x) for x in fields)).hexdigest().upper()
+
+
+def key_hash(answer):
+    """A keygen answer as the SHA-256 of the public key followed by the private key."""
+    return answer if answer.startswith("error") else sha256(*answer.split(" "))
+
+
+def sig_hash(answer):
+    """A signing answer as the SHA-256 of the signature."""
+    return answer if answer.startswith("error") else sha256(answer.split(" ")[0])
+
+
+def sig_hash_and_passes(answer):
+    """The same, followed by the number of passes through the rejection loop."""
+    return answer if answer.startswith("error") else f"{sig_hash(answer)} {answer.split(' ')[1]}"
+
+
+def sig_hash_rejected(answer):
+    """The same, where all that is known is that the loop rejected at least once."""
+    hashed, _, passes = sig_hash_and_passes(answer).partition(" ")
+    return hashed if passes.isdecimal() and int(passes) > 1 else f"{hashed} {passes}"
+
+
+@functools.lru_cache(maxsize=None)
+def reference_private_key(name, seed):
+    return to_hex(fips204.keygen(fips204.PARAMS[name], from_hex(seed))[1])
+
+
+ZERO_RND = to_hex(bytes(32))
+
+
+def wycheproof_sign(label, r, sk):
+    """The message of a Wycheproof signing case, and mu where the case gives it."""
+    rnd = r.get("rnd", ZERO_RND)
+    if "msg" in r:
+        request = ("sign", r["set"], sk, r["msg"], r.get("ctx", "-"), rnd)
+        yield label, request, r.get("sigHash", "error"), sig_hash
+    if "mu" in r:
+        request = ("sign-mu", r["set"], sk, r["mu"], rnd)
+        yield f"{label}, from mu", request, r.get("sigHash", "error"), sig_hash
+
+
 def vector_checks():
-    """Yields (label, request, expected answer)."""
+    """Yields (label, request, expected answer) or the same with a function
+    that the answer is passed through before it is compared."""
     for i, r in enumerate(records("shake.txt")):
         yield f"shake.txt #{i}", ("shake", r["alg"], r["msg"], str(len(r["out"]) // 2)), r["out"]
     for r in records("mldsa-keygen.txt"):
@@ -143,6 +201,36 @@ def vector_checks():
         request = ("verify", r["set"], r["pk"], r["msg"], r["ctx"], r["sig"])
         label = f"wycheproof verify {r['set']} tcId {r['tcId']} ({r['comment']})"
         yield label, request, "true" if r["result"] == "pass" else "false"
+
+    # Keys come from the reference here: what is under test is signing, and each
+    # implementation's key generation is compared with keyHash on its own.
+    for r in records("mldsa-rejection.txt"):
+        label = f"rejection tcId {r['tcId']}"
+        yield f"{label} keygen", ("keygen", r["set"], r["seed"]), r["keyHash"], key_hash
+        request = ("sign-internal", r["set"], reference_private_key(r["set"], r["seed"]), r["mprime"], ZERO_RND)
+        if "rejections" in r:
+            yield label, request, f"{r['sigHash']} {int(r['rejections']) + 1}", sig_hash_and_passes
+        else:
+            yield label, request, r["sigHash"], sig_hash_rejected
+    for r in records("wycheproof-mldsa-sign-seed.txt"):
+        label = f"wycheproof sign {r['set']} tcId {r['tcId']} ({r['comment']})"
+        if len(from_hex(r["seed"])) != 32:
+            yield label, ("keygen", r["set"], r["seed"]), "error"
+            continue
+        yield from wycheproof_sign(label, r, reference_private_key(r["set"], r["seed"]))
+    for r in records("wycheproof-mldsa-sign-noseed.txt"):
+        if "InvalidPrivateKey" not in r["flags"]:
+            label = f"wycheproof sign {r['set']} tcId {r['tcId']} ({r['comment']})"
+            yield from wycheproof_sign(label, r, r["sk"])
+
+
+def malformed_key_checks():
+    """Private keys with s1 or s2 out of range. FIPS 204 does not say what
+    signing does with one, so these are not run against the reference."""
+    for r in records("wycheproof-mldsa-sign-noseed.txt"):
+        if "InvalidPrivateKey" in r["flags"]:
+            label = f"wycheproof sign {r['set']} tcId {r['tcId']} ({r['comment']})"
+            yield from wycheproof_sign(label, r, r["sk"])
 
 
 def generated_checks():
@@ -191,10 +279,12 @@ def generated_checks():
 
 def check(name, target, checks):
     failures = 0
-    for label, request, expected in checks:
+    for label, request, expected, *view in checks:
         actual = target.request(*request)
         if expected == "error":
             actual = actual.split(" ")[0]
+        elif view:
+            actual = view[0](actual)
         if actual != expected:
             failures += 1
             print(f"  FAIL {name}: {label}")
@@ -212,7 +302,7 @@ def main():
 
     # The reference is checked against the vectors only; the generated answers are its own.
     vectors = list(vector_checks())
-    generated = list(generated_checks())
+    generated = list(generated_checks()) + list(malformed_key_checks())
 
     failed = False
     for name in names:

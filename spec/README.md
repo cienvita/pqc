@@ -124,7 +124,8 @@ The script checks each implementation against `vectors/`, then against
 the Python reference on generated inputs: keys, hedged and
 deterministic signatures, and verification of altered messages,
 contexts, signatures and lengths. The reference itself is checked
-against `vectors/` only.
+against `vectors/` only, which takes it several minutes: the cases
+that go round the rejection loop many times are slow in Python.
 
 ### Harness protocol
 
@@ -140,11 +141,17 @@ Byte strings are hex, with `-` for the empty string.
 | `shake <alg> <msg> <output bytes, decimal>` | `<output>` |
 | `keygen <set> <seed>` | `<pk> <sk>` |
 | `sign <set> <sk> <msg> <ctx> <rnd>` | `<sig>` |
+| `sign-internal <set> <sk> <M'> <rnd>` | `<sig> <passes, decimal>` |
+| `sign-mu <set> <sk> <mu> <rnd>` | `<sig> <passes, decimal>` |
 | `verify <set> <pk> <msg> <ctx> <sig>` | `true` or `false` |
 
 `<alg>` is `SHAKE128`, `SHAKE256`, `SHA3-256` or `SHA3-512`; `<set>` is
-a parameter set name as in the table above. A command that cannot be
-carried out is answered with `error` followed by free text.
+a parameter set name as in the table above. `sign-internal` is
+ML-DSA.Sign_internal on a formatted message M', and `sign-mu` the same
+from the 64 byte message representative mu; `<passes>` is the number of
+passes through the rejection loop, one more than the number of
+rejections. A command that cannot be carried out is answered with
+`error` followed by free text.
 
 ## Vectors
 
@@ -186,8 +193,9 @@ contexts. A case with `mu` and no `msg` signs mu directly. Signatures
 that signing must produce are given as `sigHash`. Left out are the
 valid signatures in the verify files with nothing particular about
 them, and the valid cases of the sign-from-private-key files, which
-repeat the sign-from-seed ones. The .NET tests run all four files.
-`conformance.py` runs the verify cases against every implementation.
-It leaves out the malformed private keys, because FIPS 204 does not
-say what signing does with one and the Python reference does not
-check for them.
+repeat the sign-from-seed ones.
+
+`conformance.py` runs every file against every implementation, and the
+.NET tests run them again in process. The malformed private keys are
+not run against the Python reference: FIPS 204 does not say what
+signing does with one, and the reference does not check for them.

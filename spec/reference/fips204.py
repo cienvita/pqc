@@ -409,15 +409,25 @@ def keygen_internal(p, xi):
 
 def sign_internal(p, sk, m_prime, rnd):
     """Algorithm 7. m_prime is the formatted message as bytes."""
+    tr = sk[64:128]
+    return sign_mu(p, sk, H(tr + m_prime, 64), rnd)[0]
+
+
+def sign_mu(p, sk, mu, rnd):
+    """Algorithm 7 from line 7 on, with the message representative mu given.
+
+    Returns the signature and the number of passes through the loop.
+    """
     rho, key, tr, s1, s2, t0 = sk_decode(p, sk)
     s1_hat = [ntt(s) for s in s1]
     s2_hat = [ntt(s) for s in s2]
     t0_hat = [ntt(t) for t in t0]
     a_hat = expand_a(p, rho)
-    mu = H(tr + m_prime, 64)
     rho_pp = H(key + rnd + mu, 64)
     kappa = 0
+    passes = 0
     while True:
+        passes += 1
         y = expand_mask(p, rho_pp, kappa)
         kappa += p.l
         w = [ntt_inverse(x) for x in matrix_vector_ntt(a_hat, [ntt(yi) for yi in y])]
@@ -438,7 +448,7 @@ def sign_internal(p, sk, m_prime, rnd):
         ]
         if inf_norm(ct0) >= p.gamma2 or sum(map(sum, h)) > p.omega:
             continue
-        return sig_encode(p, c_tilde, z, h)
+        return sig_encode(p, c_tilde, z, h), passes
 
 
 def verify_internal(p, pk, m_prime, sig):

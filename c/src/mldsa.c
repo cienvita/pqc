@@ -1,4 +1,4 @@
-#include "pqc/mldsa.h"
+#include "mldsa_internal.h"
 
 #include <string.h>
 
@@ -20,7 +20,7 @@
 #define RHO_BYTES 32
 #define KEY_BYTES 32
 #define TR_BYTES 64
-#define MU_BYTES 64
+#define MU_BYTES PQC_MLDSA_MU_BYTES
 #define CTILDE_MAX 64
 #define W1_MAX (K_MAX * 32 * 6)
 
@@ -466,13 +466,39 @@ int pqc_mldsa_sign(const pqc_mldsa_params *p, const uint8_t *sk,
                    const uint8_t *ctx, size_t ctx_len,
                    const uint8_t *rnd, uint8_t *sig)
 {
+    uint8_t mu[MU_BYTES];
+
+    if (ctx_len > 255) {
+        return PQC_ERR_CONTEXT;
+    }
+    compute_mu(sk + RHO_BYTES + KEY_BYTES, ctx, ctx_len, msg, msg_len, mu);
+    return pqc_mldsa_sign_mu(p, sk, mu, rnd, sig, NULL);
+}
+
+int pqc_mldsa_sign_internal(const pqc_mldsa_params *p, const uint8_t *sk,
+                            const uint8_t *mprime, size_t mprime_len,
+                            const uint8_t *rnd, uint8_t *sig, int *passes)
+{
+    uint8_t mu[MU_BYTES];
+    pqc_shake h;
+
+    pqc_shake256_init(&h);
+    pqc_shake_absorb(&h, sk + RHO_BYTES + KEY_BYTES, TR_BYTES);
+    pqc_shake_absorb(&h, mprime, mprime_len);
+    pqc_shake_squeeze(&h, mu, MU_BYTES);
+    return pqc_mldsa_sign_mu(p, sk, mu, rnd, sig, passes);
+}
+
+int pqc_mldsa_sign_mu(const pqc_mldsa_params *p, const uint8_t *sk,
+                      const uint8_t mu[PQC_MLDSA_MU_BYTES],
+                      const uint8_t *rnd, uint8_t *sig, int *passes)
+{
     static const uint8_t zero_rnd[PQC_MLDSA_RND_BYTES] = { 0 };
     const int k = p->k;
     const int l = p->l;
     const int32_t gamma1 = 1 << p->gamma1_bits;
     const uint8_t *rho = sk;
     const uint8_t *key = sk + RHO_BYTES;
-    const uint8_t *tr = sk + RHO_BYTES + KEY_BYTES;
     const size_t w1_len = (size_t)(k * 32 * p->w1_bits);
 
     poly a[K_MAX * L_MAX];
@@ -483,13 +509,10 @@ int pqc_mldsa_sign(const pqc_mldsa_params *p, const uint8_t *sk,
     uint8_t hint[K_MAX][N];
     uint8_t w1_packed[W1_MAX];
     uint8_t mask_bytes[32 * 20];
-    uint8_t mu[MU_BYTES], rho_pp[64], ctilde[CTILDE_MAX];
+    uint8_t rho_pp[64], ctilde[CTILDE_MAX];
     pqc_shake h;
     int invalid = 0;
-
-    if (ctx_len > 255) {
-        return PQC_ERR_CONTEXT;
-    }
+    int count = 0;
 
     const uint8_t *in = sk + RHO_BYTES + KEY_BYTES + TR_BYTES;
     for (int i = 0; i < l; i++) {
@@ -516,8 +539,6 @@ int pqc_mldsa_sign(const pqc_mldsa_params *p, const uint8_t *sk,
     ntt_vector(t0_hat, k);
     expand_a(p, rho, a);
 
-    compute_mu(tr, ctx, ctx_len, msg, msg_len, mu);
-
     pqc_shake256_init(&h);
     pqc_shake_absorb(&h, key, KEY_BYTES);
     pqc_shake_absorb(&h, rnd ? rnd : zero_rnd, PQC_MLDSA_RND_BYTES);
@@ -526,6 +547,8 @@ int pqc_mldsa_sign(const pqc_mldsa_params *p, const uint8_t *sk,
 
     unsigned kappa = 0;
     for (;;) {
+        count++;
+
         /* ExpandMask, FIPS 204 algorithm 34. */
         for (int i = 0; i < l; i++) {
             unsigned nonce = kappa + (unsigned)i;
@@ -633,6 +656,9 @@ int pqc_mldsa_sign(const pqc_mldsa_params *p, const uint8_t *sk,
     wipe(y, sizeof(y));
     wipe(y_hat, sizeof(y_hat));
     wipe(tmp, sizeof(tmp));
+    if (passes) {
+        *passes = count;
+    }
     return PQC_OK;
 }
 

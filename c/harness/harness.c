@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "mldsa_internal.h"
 #include "pqc/mldsa.h"
 #include "pqc/shake.h"
 
@@ -147,6 +148,25 @@ static const char *do_mldsa(const char *op, int argc, char **argv, const bytes *
         }
         free(sig);
         return rc == PQC_OK ? NULL : rc == PQC_ERR_CONTEXT ? "context too long" : "malformed private key";
+    }
+
+    if ((strcmp(op, "sign-internal") == 0 || strcmp(op, "sign-mu") == 0) && argc == 5) {
+        int from_mu = strcmp(op, "sign-mu") == 0;
+        int passes = 0;
+        if (in[2].len != p->private_key_bytes) return "bad private key length";
+        if (from_mu && in[3].len != PQC_MLDSA_MU_BYTES) return "bad mu length";
+        if (in[4].len != PQC_MLDSA_RND_BYTES) return "bad rnd length";
+        uint8_t *sig = malloc(p->signature_bytes);
+        if (!sig) return "out of memory";
+        int rc = from_mu
+            ? pqc_mldsa_sign_mu(p, in[2].data, in[3].data, in[4].data, sig, &passes)
+            : pqc_mldsa_sign_internal(p, in[2].data, in[3].data, in[3].len, in[4].data, sig, &passes);
+        if (rc == PQC_OK) {
+            put_hex(sig, p->signature_bytes);
+            printf(" %d", passes);
+        }
+        free(sig);
+        return rc == PQC_OK ? NULL : "malformed private key";
     }
 
     if (strcmp(op, "verify") == 0 && argc == 6) {

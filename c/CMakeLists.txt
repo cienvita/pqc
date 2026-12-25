@@ -20,6 +20,7 @@ target_include_directories(pqc PUBLIC include)
 
 add_executable(pqc-harness harness/harness.c)
 target_link_libraries(pqc-harness PRIVATE pqc)
+target_include_directories(pqc-harness PRIVATE src)
 
 enable_testing()
 add_executable(roundtrip test/roundtrip.c)

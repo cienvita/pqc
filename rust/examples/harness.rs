@@ -72,6 +72,20 @@ fn run(args: &[&str]) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
             Ok(to_hex(&sig))
         }
+        [op @ ("sign-internal" | "sign-mu"), set, sk, input, rnd] => {
+            let p = params(set)?;
+            let rnd: [u8; 32] = from_hex(rnd)?.try_into().map_err(|_| "bad rnd length")?;
+            let (sk, input) = (from_hex(sk)?, from_hex(input)?);
+            let mut sig = vec![0; p.signature_bytes()];
+            let passes = if *op == "sign-mu" {
+                let mu: [u8; 64] = input.try_into().map_err(|_| "bad mu length")?;
+                mldsa::sign_mu(p, &sk, &mu, &rnd, &mut sig)
+            } else {
+                mldsa::sign_internal(p, &sk, &input, &rnd, &mut sig)
+            }
+            .map_err(|e| e.to_string())?;
+            Ok(format!("{} {passes}", to_hex(&sig)))
+        }
         ["verify", set, pk, msg, ctx, sig] => {
             let p = params(set)?;
             let ok = mldsa::verify(

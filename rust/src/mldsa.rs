@@ -586,10 +586,50 @@ pub fn sign(
         return Err(Error::Context);
     }
 
+    let tr = &sk[RHO_BYTES + KEY_BYTES..RHO_BYTES + KEY_BYTES + TR_BYTES];
+    let mu = compute_mu(tr, ctx, msg);
+    sign_mu(p, sk, &mu, rnd, sig).map(|_| ())
+}
+
+/// ML-DSA.Sign_internal, FIPS 204 algorithm 7, with the formatted message M'
+/// given. Returns the number of passes through the rejection loop. For the
+/// conformance harness and the tests; not part of the library's interface.
+#[doc(hidden)]
+pub fn sign_internal(
+    p: &Params,
+    sk: &[u8],
+    m_prime: &[u8],
+    rnd: &[u8; RND_BYTES],
+    sig: &mut [u8],
+) -> Result<usize, Error> {
+    if sk.len() != p.private_key_bytes() {
+        return Err(Error::Length);
+    }
+
+    let mut mu = [0; MU_BYTES];
+    let mut h = Shake::shake256();
+    h.absorb(&sk[RHO_BYTES + KEY_BYTES..RHO_BYTES + KEY_BYTES + TR_BYTES]);
+    h.absorb(m_prime);
+    h.squeeze(&mut mu);
+    sign_mu(p, sk, &mu, rnd, sig)
+}
+
+/// The same from the message representative mu, skipping its computation.
+#[doc(hidden)]
+pub fn sign_mu(
+    p: &Params,
+    sk: &[u8],
+    mu: &[u8; MU_BYTES],
+    rnd: &[u8; RND_BYTES],
+    sig: &mut [u8],
+) -> Result<usize, Error> {
+    if sk.len() != p.private_key_bytes() || sig.len() != p.signature_bytes() {
+        return Err(Error::Length);
+    }
+
     let (k, l) = (p.k, p.l);
     let rho = &sk[..RHO_BYTES];
     let key = &sk[RHO_BYTES..RHO_BYTES + KEY_BYTES];
-    let tr = &sk[RHO_BYTES + KEY_BYTES..RHO_BYTES + KEY_BYTES + TR_BYTES];
 
     let mut s1_hat = vec![[0; N]; l];
     let mut s2_hat = vec![[0; N]; k];
@@ -617,12 +657,11 @@ pub fn sign(
     t0_hat.iter_mut().for_each(ntt);
     let a = expand_a(p, rho);
 
-    let mu = compute_mu(tr, ctx, msg);
     let mut rho_pp = [0u8; 64];
     let mut h = Shake::shake256();
     h.absorb(key);
     h.absorb(rnd);
-    h.absorb(&mu);
+    h.absorb(mu);
     h.squeeze(&mut rho_pp);
     h.wipe();
 
@@ -641,7 +680,10 @@ pub fn sign(
     let mut tmp = [0; N];
 
     let mut kappa = 0u16;
+    let mut passes = 0;
     loop {
+        passes += 1;
+
         // ExpandMask, FIPS 204 algorithm 34.
         for i in 0..l {
             let mut h = Shake::shake256();
@@ -670,7 +712,7 @@ pub fn sign(
         }
 
         let mut h = Shake::shake256();
-        h.absorb(&mu);
+        h.absorb(mu);
         h.absorb(&w1_packed);
         h.squeeze(&mut ctilde);
 
@@ -763,7 +805,7 @@ pub fn sign(
     wipe_polys(&mut t0_hat);
     wipe_polys(&mut y);
     wipe_polys(&mut y_hat);
-    Ok(())
+    Ok(passes)
 }
 
 /// ML-DSA.Verify, FIPS 204 algorithm 3.
