@@ -122,6 +122,13 @@ fn montgomery_reduce_divides_by_two_to_the_32() {
 }
 
 #[test]
+fn mod5_matches_the_remainder_on_its_whole_domain() {
+    for x in 0..15 {
+        assert_eq!(mod5(x), x % 5);
+    }
+}
+
+#[test]
 fn exceeds_norm_is_true_from_the_bound_upwards() {
     for p in SETS {
         for bound in [p.gamma1() - p.beta(), p.gamma2 - p.beta(), p.gamma2] {

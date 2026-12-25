@@ -412,6 +412,13 @@ fn expand_a(p: &Params, rho: &[u8]) -> Vec<Poly> {
     a
 }
 
+/// x mod 5 for x in [0, 15), by a multiply and a shift. A compiler asked for
+/// small code (opt-level "z") turns % 5 into a division, whose time can depend
+/// on the operand, and the operand here decides a secret coefficient.
+fn mod5(x: i32) -> i32 {
+    x - 5 * ((x * 205) >> 10)
+}
+
 /// RejBoundedPoly, FIPS 204 algorithm 31.
 fn rej_bounded_poly(p: &Params, rho_prime: &[u8], nonce: u16, poly: &mut Poly) {
     let mut h = Shake::shake256();
@@ -429,7 +436,7 @@ fn rej_bounded_poly(p: &Params, rho_prime: &[u8], nonce: u16, poly: &mut Poly) {
                 }
                 if p.eta == 2 {
                     if nibble < 15 {
-                        poly[count] = 2 - nibble % 5;
+                        poly[count] = 2 - mod5(nibble);
                         count += 1;
                     }
                 } else if nibble < 9 {
