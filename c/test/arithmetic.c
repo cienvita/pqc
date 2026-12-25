@@ -127,6 +127,13 @@ static void montgomery_reduce_divides_by_two_to_the_32(void)
     }
 }
 
+static void mod5_matches_the_remainder_on_its_whole_domain(void)
+{
+    for (int32_t x = 0; x < 15; x++) {
+        CHECK(mod5(x) == x % 5, "mod5(%" PRId32 ") = %" PRId32, x, mod5(x));
+    }
+}
+
 static void exceeds_norm_is_true_from_the_bound_upwards(const pqc_mldsa_params *p)
 {
     const int32_t gamma1 = 1 << p->gamma1_bits;
@@ -198,6 +205,7 @@ int main(void)
 {
     freeze_and_center_reduce_mod_q();
     montgomery_reduce_divides_by_two_to_the_32();
+    mod5_matches_the_remainder_on_its_whole_domain();
     ntt_outputs_stay_inside_the_documented_bounds();
     inverse_undoes_forward_up_to_the_montgomery_factor();
     for (int i = 0; i < 3; i++) {

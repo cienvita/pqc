@@ -317,6 +317,16 @@ static void expand_a(const pqc_mldsa_params *p, const uint8_t *rho, poly *a)
     }
 }
 
+/*
+ * x mod 5 for x in [0, 15), by a multiply and a shift. Compilers asked for
+ * small code (gcc -Os, clang -Oz) turn % 5 into a division, whose time can
+ * depend on the operand, and the operand here decides a secret coefficient.
+ */
+static int32_t mod5(int32_t x)
+{
+    return x - 5 * ((x * 205) >> 10);
+}
+
 /* RejBoundedPoly, FIPS 204 algorithm 31. */
 static void rej_bounded_poly(const pqc_mldsa_params *p, const uint8_t *rho_prime, unsigned nonce, poly out)
 {
@@ -335,7 +345,7 @@ static void rej_bounded_poly(const pqc_mldsa_params *p, const uint8_t *rho_prime
             for (int i = 0; i < 2 && count < N; i++) {
                 if (p->eta == 2) {
                     if (nibble[i] < 15) {
-                        out[count++] = 2 - (nibble[i] % 5);
+                        out[count++] = 2 - mod5(nibble[i]);
                     }
                 } else if (nibble[i] < 9) {
                     out[count++] = 4 - nibble[i];
