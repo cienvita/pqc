@@ -282,6 +282,16 @@ fn matrix_multiply(p: &Params, a: &[Poly], v: &[Poly], out: &mut [Poly]) {
     }
 }
 
+/// Returns x, in a way the optimiser is asked not to see through. A mask built
+/// from a sign bit and used as `mask & value` is a select to the compiler,
+/// which is free to emit it as a conditional jump: clang does for the first
+/// mask in decompose (see the C code), and rustc has the same code generator.
+/// black_box is a request and not a guarantee, and the timing test is what
+/// shows whether it held.
+fn opaque(x: i32) -> i32 {
+    core::hint::black_box(x)
+}
+
 /// Decompose, FIPS 204 algorithm 36, for a in [0, Q). Returns (high, low).
 fn decompose(p: &Params, a: i32) -> (i32, i32) {
     let mut a1 = (a + 127) >> 7;
@@ -290,11 +300,11 @@ fn decompose(p: &Params, a: i32) -> (i32, i32) {
         a1 &= 15;
     } else {
         a1 = (a1 * 11275 + (1 << 23)) >> 24;
-        a1 ^= ((43 - a1) >> 31) & a1;
+        a1 ^= opaque((43 - a1) >> 31) & a1;
     }
 
     let mut a0 = a - a1 * 2 * p.gamma2;
-    a0 -= ((((Q - 1) / 2) - a0) >> 31) & Q;
+    a0 -= opaque((((Q - 1) / 2) - a0) >> 31) & Q;
     (a1, a0)
 }
 
