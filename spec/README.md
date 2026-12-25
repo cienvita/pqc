@@ -76,17 +76,51 @@ tests check it against the built-in where that is available.
 
 ## Side channels
 
-The C and Rust implementations have not been examined for side
-channels.
+Each implementation has been tested for running time that depends on
+secret values, by measuring it in the manner of dudect and by reading
+the machine code of the arithmetic for branches and divisions on
+secrets. No dependence on the private key was found in signing. A pass
+means none was seen at the sample size used, on those machines. It is
+not a proof.
 
-The .NET implementation has been tested for running time that depends
-on secret values. `dotnet/test/Pqc.Timing` measures it in the manner of
-dudect, and the machine code the JIT produces for the arithmetic was
-read for branches and divisions on secrets. This was done on .NET
-Framework 4.8.1 as a 32-bit and as a 64-bit process, and on .NET 8 and
-.NET 10, on x64; and on .NET 8 and .NET 10 on ARM64. No dependence on
-the private key was found in signing. A pass means none was seen at the
-sample size used, on those machines. It is not a proof.
+| Implementation | Timing test | Measured on |
+| --- | --- | --- |
+| .NET | `dotnet/test/Pqc.Timing` | .NET Framework 4.8.1 as a 32-bit and a 64-bit process, .NET 8 and .NET 10, on x64; .NET 8 and .NET 10 on ARM64 |
+| C | `c/timing` | gcc 15.1 and clang 22 at `-O3`, on x64 |
+| Rust | `rust/TIMING.md` | rustc 1.99.1, release profile, on x64 |
+
+The .NET machine code was read on each of those runtimes. The C and
+Rust reading was narrower. The C object code from gcc and clang at
+`-O1`, `-O2`, `-O3` and `-Os`, and clang at `-Oz`, was searched for
+division instructions, and the jumps in each arithmetic function were
+looked at in an `-O2` build without inlining. The Rust output at
+opt-level 3, `s` and `z` was searched for divisions, and the norm check
+and the NTT were read at opt-level 3. All on x64.
+
+The C and Rust code has not been measured or read on ARM64, on any
+32-bit target, or as built by MSVC. On a 32-bit target the 64-bit
+products in the Montgomery reduction may become a library call or an
+instruction whose time depends on its operands.
+
+Whether the C and Rust code runs in constant time depends on the
+compiler as well as on the source. Two cases were found and changed:
+
+* `% 5` in the sampling of s1 and s2 became a division under `gcc -Os`,
+  `clang -Oz` and rustc at opt-level `z`. It is now a multiplication
+  and a shift.
+* a mask in Decompose became a conditional jump under clang, at `-O1`
+  in signing and at `-O3` in the timing test, and under rustc at
+  opt-level 3. The value is now hidden from the optimiser, by an empty
+  inline assembly statement in C (gcc and clang only) and by
+  `black_box` in Rust, which the Rust documentation says is not a
+  guarantee. The jump was on the high bits that Decompose returns.
+  In signing those can be worked out from the signature for the pass
+  that is accepted, and not for the passes that are rejected.
+
+The other masks of the same form (in Freeze, Center, the norm check and
+the decoding of s1 and s2) are not hidden. The timing test did not
+report them in the builds measured; another compiler or version may
+differ.
 
 Running time does depend on these, by design:
 
@@ -98,11 +132,13 @@ Running time does depend on these, by design:
 
 Secrets are cleared from the buffers the code owns when key generation
 and signing return or throw. Values the runtime holds are out of reach:
-local variables of the Keccak permutation, scalar temporaries, and
-copies the garbage collector leaves when it moves an array.
+local variables of the Keccak permutation, scalar temporaries, and in
+.NET the copies the garbage collector leaves when it moves an array.
+Rust has no way to clear memory that the optimiser must keep without
+unsafe code, so its clearing also rests on `black_box`.
 
-On the ARM64 machine tested, a polynomial of all zeros takes a few
-nanoseconds less to transform than a random one. A reference C
+On the ARM64 machine tested, in .NET, a polynomial of all zeros takes a
+few nanoseconds less to transform than a random one. A reference C
 implementation measured the same way on the same machine shows the same
 difference, so it comes from the processor and not from this code.
 

@@ -10,7 +10,8 @@ extern "C" {
 
 /*
  * ML-DSA (FIPS 204). Scalar implementation.
- * Not reviewed for side channels; do not use it to protect real keys.
+ * Tested for timing side channels as spec/README.md describes, and not
+ * audited; do not use it to protect real keys.
  */
 
 #define PQC_MLDSA_SEED_BYTES 32

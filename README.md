@@ -8,10 +8,10 @@ implemented in several languages and checked against one set of tests.
 This is research code. It passes NIST's sample vectors and the
 Wycheproof vectors, and its three implementations agree with one
 another, but no cryptographer has
-reviewed or audited it. The .NET implementation has been tested for
+reviewed or audited it. The implementations have been tested for
 timing side channels, with the limits `spec/README.md` lists; the C and
-Rust ones have not been examined for them at all. Use it at your own
-risk.
+Rust ones on fewer compilers and processors than the .NET one. Use it
+at your own risk.
 
 ## Post-quantum cryptography
 
@@ -64,7 +64,9 @@ built into .NET.
 
 The .NET implementation was also reviewed for FIPS 204 conformance and
 timing side channels by four models, each working alone: Claude
-Fable 5.2, OpenAI's GPT-Astra 6 and 6.3, and xAI's Grok 4.7. What they
+Fable 5.2, OpenAI's GPT-Astra 6 and 6.3, and xAI's Grok 4.7. The C and
+Rust implementations were reviewed the same way by Claude Fable 5.2
+only. What they
 found has
 been fixed or is listed under "Side channels" in `spec/README.md`. A
 model review is not an audit, and no person with a background in
