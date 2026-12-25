@@ -190,6 +190,22 @@ static void matrix_multiply(const pqc_mldsa_params *p, const poly *a, const poly
     }
 }
 
+/*
+ * Returns x, in a way the optimiser cannot see through. A mask built from a
+ * sign bit and used as (mask & value) is a select to the compiler, which is
+ * free to emit it as a conditional jump: clang does for the masks in
+ * decompose, at -O1 in signing and at -O3 where the function is inlined into
+ * a simple loop. A compiler without GNU inline assembly gets no barrier, and
+ * the timing test is what shows whether it needs one.
+ */
+static int32_t opaque(int32_t x)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__("" : "+r"(x));
+#endif
+    return x;
+}
+
 /* Decompose, FIPS 204 algorithm 36, for a in [0, Q). */
 static void decompose(const pqc_mldsa_params *p, int32_t a, int32_t *high, int32_t *low)
 {
@@ -199,11 +215,11 @@ static void decompose(const pqc_mldsa_params *p, int32_t a, int32_t *high, int32
         a1 &= 15;
     } else {
         a1 = (a1 * 11275 + (1 << 23)) >> 24;
-        a1 ^= ((43 - a1) >> 31) & a1;
+        a1 ^= opaque((43 - a1) >> 31) & a1;
     }
 
     int32_t a0 = a - a1 * 2 * p->gamma2;
-    a0 -= ((((Q - 1) / 2) - a0) >> 31) & Q;
+    a0 -= opaque((((Q - 1) / 2) - a0) >> 31) & Q;
     *high = a1;
     *low = a0;
 }
