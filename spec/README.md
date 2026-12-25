@@ -160,8 +160,10 @@ The script checks each implementation against `vectors/`, then against
 the Python reference on generated inputs: keys, hedged and
 deterministic signatures, and verification of altered messages,
 contexts, signatures and lengths. The reference itself is checked
-against `vectors/` only, which takes it several minutes: the cases
-that go round the rejection loop many times are slow in Python.
+against `vectors/` only. To keep its run to a few minutes it is not
+given the Wycheproof signing cases flagged `ManySteps`, which go round
+the rejection loop many times, and it signs from mu only where a case
+has no message. `mldsa-rejection.txt` takes it through each rejection.
 
 ### Harness protocol
 

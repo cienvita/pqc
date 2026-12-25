@@ -173,20 +173,28 @@ def reference_private_key(name, seed):
 ZERO_RND = to_hex(bytes(32))
 
 
-def wycheproof_sign(label, r, sk):
-    """The message of a Wycheproof signing case, and mu where the case gives it."""
+def wycheproof_sign(label, r, sk, quick=False):
+    """The message of a Wycheproof signing case, and mu where the case gives it.
+
+    With quick, mu is signed only where the case has no message: the two
+    give the same signature.
+    """
     rnd = r.get("rnd", ZERO_RND)
     if "msg" in r:
         request = ("sign", r["set"], sk, r["msg"], r.get("ctx", "-"), rnd)
         yield label, request, r.get("sigHash", "error"), sig_hash
-    if "mu" in r:
+    if "mu" in r and not (quick and "msg" in r):
         request = ("sign-mu", r["set"], sk, r["mu"], rnd)
         yield f"{label}, from mu", request, r.get("sigHash", "error"), sig_hash
 
 
-def vector_checks():
+def vector_checks(quick=False):
     """Yields (label, request, expected answer) or the same with a function
-    that the answer is passed through before it is compared."""
+    that the answer is passed through before it is compared.
+
+    With quick, the Wycheproof signing cases flagged ManySteps are left out,
+    and so is signing from mu where the case also has the message.
+    """
     for i, r in enumerate(records("shake.txt")):
         yield f"shake.txt #{i}", ("shake", r["alg"], r["msg"], str(len(r["out"]) // 2)), r["out"]
     for r in records("mldsa-keygen.txt"):
@@ -217,7 +225,9 @@ def vector_checks():
         if len(from_hex(r["seed"])) != 32:
             yield label, ("keygen", r["set"], r["seed"]), "error"
             continue
-        yield from wycheproof_sign(label, r, reference_private_key(r["set"], r["seed"]))
+        if "ManySteps" in r["flags"] and quick:
+            continue
+        yield from wycheproof_sign(label, r, reference_private_key(r["set"], r["seed"]), quick)
     for r in records("wycheproof-mldsa-sign-noseed.txt"):
         if "InvalidPrivateKey" not in r["flags"]:
             label = f"wycheproof sign {r['set']} tcId {r['tcId']} ({r['comment']})"
@@ -301,13 +311,16 @@ def main():
     names = args.names or ["reference", *IMPLEMENTATIONS]
 
     # The reference is checked against the vectors only; the generated answers are its own.
+    # It is slow, so it gets the shorter list: mldsa-rejection.txt still takes it through
+    # each rejection.
     vectors = list(vector_checks())
+    reference_vectors = list(vector_checks(quick=True))
     generated = list(generated_checks()) + list(malformed_key_checks())
 
     failed = False
     for name in names:
         if name == "reference":
-            target, checks = Reference(), vectors
+            target, checks = Reference(), reference_vectors
         else:
             directory, build, command = IMPLEMENTATIONS[name]
             directory = ROOT / directory
