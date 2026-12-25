@@ -27,6 +27,12 @@ jobs:
           cargo --version
       - name: Conformance tests
         run: python3 spec/tests/conformance.py
+      - name: C tests
+        run: |
+          cmake --build c/build
+          ctest --test-dir c/build --output-on-failure
+      - name: Rust tests
+        run: cargo test --manifest-path rust/Cargo.toml
       - name: .NET build, all projects
         run: dotnet build -c Release dotnet/Pqc.slnx
       - name: .NET tests (net8.0, net10.0)
