@@ -695,12 +695,13 @@ pub fn sign_mu(
         for i in 0..l {
             let mut h = Shake::shake256();
             h.absorb(&rho_pp);
-            h.absorb(&(kappa + i as u16).to_le_bytes());
+            h.absorb(&kappa.wrapping_add(i as u16).to_le_bytes());
             h.squeeze(&mut mask_bytes);
             h.wipe();
             unpack_offset(&mask_bytes, p.gamma1(), p.z_bits(), &mut y[i]);
         }
-        kappa += l as u16;
+        // IntegerToBytes(kappa + r, 2) keeps the low 16 bits.
+        kappa = kappa.wrapping_add(l as u16);
 
         y_hat.copy_from_slice(&y);
         y_hat.iter_mut().for_each(ntt);
@@ -812,6 +813,9 @@ pub fn sign_mu(
     wipe_polys(&mut t0_hat);
     wipe_polys(&mut y);
     wipe_polys(&mut y_hat);
+    // With the signature, w gives c*s2 - c*t0 and r gives c*t0.
+    wipe_polys(&mut w);
+    wipe_polys(&mut r);
     Ok(passes)
 }
 

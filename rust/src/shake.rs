@@ -142,6 +142,7 @@ impl Shake {
     }
 
     pub(crate) fn wipe(&mut self) {
-        self.state = core::hint::black_box([0; 25]);
+        self.state.fill(0);
+        core::hint::black_box(&mut self.state);
     }
 }
