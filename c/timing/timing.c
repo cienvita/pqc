@@ -15,6 +15,7 @@
 #define _GNU_SOURCE
 #include <sched.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 
 #include "../src/mldsa.c"
