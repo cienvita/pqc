@@ -917,3 +917,6 @@ pub fn verify(p: &Params, pk: &[u8], msg: &[u8], ctx: &[u8], sig: &[u8]) -> bool
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod timing;

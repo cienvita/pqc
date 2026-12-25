@@ -6,10 +6,10 @@ use super::*;
 const SETS: [&Params; 3] = [&ML_DSA_44, &ML_DSA_65, &ML_DSA_87];
 
 /// SplitMix64, so that the inputs are the same on every run.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
-    fn next(&mut self) -> u64 {
+    pub(super) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -18,7 +18,7 @@ impl Random {
     }
 
     /// A value in [low, high).
-    fn range(&mut self, low: i32, high: i32) -> i32 {
+    pub(super) fn range(&mut self, low: i32, high: i32) -> i32 {
         let span = (i64::from(high) - i64::from(low)) as u64;
         (i64::from(low) + (self.next() % span) as i64) as i32
     }
