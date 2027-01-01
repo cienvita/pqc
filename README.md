@@ -4,7 +4,8 @@
 
 > **Experimental.** This project is an experiment. Do not rely on it in
 > production or for any other work that matters: it may have serious bugs
-> and can change in incompatible ways at any time.
+> and can change in incompatible ways at any time. See the
+> [stability stages](https://github.com/cienvita/.github/blob/main/STABILITY.md).
 
 Research into post-quantum cryptography: the same algorithms
 implemented in several languages and checked against one set of tests.
