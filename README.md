@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/cienvita/pqc/actions/workflows/ci.yml/badge.svg)](https://github.com/cienvita/pqc/actions/workflows/ci.yml)
 
+> **Experimental.** This project is an experiment. Do not rely on it in
+> production or for any other work that matters: it may have serious bugs
+> and can change in incompatible ways at any time.
+
 Research into post-quantum cryptography: the same algorithms
 implemented in several languages and checked against one set of tests.
 
