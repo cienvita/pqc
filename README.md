@@ -1,6 +1,8 @@
 # pqc
 
+[![stability: experimental](https://img.shields.io/badge/stability-experimental-orange)](https://github.com/cienvita/.github/blob/main/STABILITY.md)
 [![CI](https://github.com/cienvita/pqc/actions/workflows/ci.yml/badge.svg)](https://github.com/cienvita/pqc/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue)](#licence)
 
 > **Experimental.** This project is an experiment. Do not rely on it in
 > production or for any other work that matters: it may have serious bugs
